@@ -78,24 +78,33 @@ completions.post('/tasks/:taskId/completions', async (c) => {
     )
     .run();
 
-  // If meter reading was provided, also create a reading record
+  // If meter reading was provided, update the reading record only if this is a new max
+  // (meters only go up - don't overwrite current reading with a lower historical value)
   if (body.meter_reading !== undefined && body.meter_type) {
-    const readingId = ulid();
-    await c.env.DB.prepare(
-      `INSERT INTO readings (id, item_id, meter_type, value, recorded_at, recorded_by, notes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    const currentMax = await c.env.DB.prepare(
+      'SELECT MAX(value) as max_value FROM readings WHERE item_id = ? AND meter_type = ?'
     )
-      .bind(
-        readingId,
-        task.item_id,
-        body.meter_type,
-        body.meter_reading,
-        completedAt,
-        userEmail,
-        `Recorded with task completion: ${task.name}`,
-        now
+      .bind(task.item_id, body.meter_type)
+      .first<{ max_value: number | null }>();
+
+    if (currentMax?.max_value === null || body.meter_reading > currentMax.max_value) {
+      const readingId = ulid();
+      await c.env.DB.prepare(
+        `INSERT INTO readings (id, item_id, meter_type, value, recorded_at, recorded_by, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run();
+        .bind(
+          readingId,
+          task.item_id,
+          body.meter_type,
+          body.meter_reading,
+          now, // Always use current time for reading record
+          userEmail,
+          `Recorded with task completion: ${task.name}`,
+          now
+        )
+        .run();
+    }
   }
 
   const completion = await c.env.DB.prepare(

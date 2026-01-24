@@ -39,10 +39,10 @@ app.route('/api', tasks);
 app.route('/api', completions);
 app.route('/api', readings);
 
-// Serve static files from the site bucket
-app.use('/*', serveStatic({ root: './', manifest }));
+// Serve static assets (JS, CSS, images)
+app.use('/assets/*', serveStatic({ manifest }));
 
-// SPA fallback - serve index.html for all non-API, non-static routes
-app.get('*', serveStatic({ path: './index.html', manifest }));
+// SPA fallback - serve index.html for all non-API routes
+app.get('*', serveStatic({ path: 'index.html', manifest }));
 
 export default app;

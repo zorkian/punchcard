@@ -576,6 +576,37 @@ h2 {
   color: var(--color-text-muted);
 }
 
+.never-done {
+  color: var(--color-warning);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+}
+
+.never-done:hover {
+  color: var(--color-primary);
+}
+
+.set-last-done-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border);
+  margin-top: 0.75rem;
+}
+
+.set-last-done-form label {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.set-last-done-form input {
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+}
+
 .task-info {
   margin-bottom: 0.75rem;
 }

@@ -82,6 +82,25 @@ readings.post('/items/:itemId/readings', async (c) => {
     return c.json({ error: 'meter_type and value are required' }, 400);
   }
 
+  // Check min allowed value - can't go below the max completion reading
+  // (completions are permanent records, but manual readings can be corrected)
+  const maxCompletion = await c.env.DB.prepare(`
+    SELECT MAX(c.meter_reading) as max_reading
+    FROM completions c
+    JOIN tasks t ON c.task_id = t.id
+    WHERE t.item_id = ? AND c.meter_type = ?
+  `)
+    .bind(itemId, body.meter_type)
+    .first<{ max_reading: number | null }>();
+
+  const minAllowed = maxCompletion?.max_reading ?? 0;
+
+  if (body.value < minAllowed) {
+    return c.json({
+      error: `Reading cannot be less than ${minAllowed} (recorded on a task completion)`,
+    }, 400);
+  }
+
   const id = ulid();
   const now = new Date().toISOString();
   const userEmail = c.get('userEmail');
@@ -95,7 +114,7 @@ readings.post('/items/:itemId/readings', async (c) => {
       itemId,
       body.meter_type,
       body.value,
-      body.recorded_at || now,
+      now, // Always use current time
       userEmail,
       body.notes || null,
       now

@@ -73,7 +73,7 @@ export function ItemDetail() {
       setEditing(false);
       refetchItem();
     } catch (err) {
-      alert('Failed to update item');
+      alert(err instanceof Error ? err.message : 'Failed to update item');
     } finally {
       setSaving(false);
     }
@@ -213,7 +213,7 @@ function ReadingsSection({
       setNewMeterType('');
       onReadingAdded();
     } catch (err) {
-      alert('Failed to save reading');
+      alert(err instanceof Error ? err.message : 'Failed to save reading');
     } finally {
       setSubmitting(false);
     }
@@ -366,7 +366,7 @@ function ChildrenSection({
       setShowForm(false);
       onChildAdded();
     } catch (err) {
-      alert('Failed to add component');
+      alert(err instanceof Error ? err.message : 'Failed to add component');
     } finally {
       setSubmitting(false);
     }
@@ -501,7 +501,7 @@ function TasksSection({
       setShowForm(false);
       onTaskAdded();
     } catch (err) {
-      alert('Failed to add task');
+      alert(err instanceof Error ? err.message : 'Failed to add task');
     } finally {
       setSubmitting(false);
     }
@@ -652,6 +652,10 @@ function TaskRow({
   const [editDescription, setEditDescription] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const [showSetLastDone, setShowSetLastDone] = useState(false);
+  const [lastDoneDate, setLastDoneDate] = useState('');
+  const [lastDoneMeterReading, setLastDoneMeterReading] = useState('');
+
   const startEditing = () => {
     setEditName(task.name);
     setEditDescription(task.description || '');
@@ -676,7 +680,7 @@ function TaskRow({
       setEditing(false);
       onTaskUpdated();
     } catch (err) {
-      alert('Failed to update task');
+      alert(err instanceof Error ? err.message : 'Failed to update task');
     } finally {
       setSaving(false);
     }
@@ -706,7 +710,33 @@ function TaskRow({
       setCompletions(null); // Reset to refetch on next view
       onComplete();
     } catch (err) {
-      alert('Failed to log completion');
+      alert(err instanceof Error ? err.message : 'Failed to log completion');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSetLastDone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lastDoneDate) return;
+
+    setSubmitting(true);
+    try {
+      // Convert date input (YYYY-MM-DD) to ISO string at end of day
+      const date = new Date(lastDoneDate + 'T23:59:59');
+      await createCompletion(task.id, {
+        completed_at: date.toISOString(),
+        notes: 'Initial completion (set retroactively)',
+        meter_reading: lastDoneMeterReading ? parseFloat(lastDoneMeterReading) : undefined,
+        meter_type: task.interval_usage_unit || undefined,
+      });
+      setShowSetLastDone(false);
+      setLastDoneDate('');
+      setLastDoneMeterReading('');
+      setCompletions(null);
+      onComplete();
+    } catch (err) {
+      alert('Failed to set last done date');
     } finally {
       setSubmitting(false);
     }
@@ -770,9 +800,17 @@ function TaskRow({
         )}
         <div className="task-meta">
           <span className="interval">{formatInterval(task)}</span>
-          {task.last_completion && (
+          {task.last_completion ? (
             <span className="last-done">
               Last: {new Date(task.last_completion.completed_at).toLocaleDateString()}
+            </span>
+          ) : (
+            <span
+              className="never-done clickable"
+              onClick={() => setShowSetLastDone(true)}
+              title="Click to set initial completion date"
+            >
+              Never done
             </span>
           )}
           {task.due_date && (
@@ -831,6 +869,50 @@ function TaskRow({
               disabled={submitting}
             >
               {submitting ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {showSetLastDone && (
+        <form className="set-last-done-form" onSubmit={handleSetLastDone}>
+          <label>When was this task last completed?</label>
+          <div className="form-row">
+            <input
+              type="date"
+              value={lastDoneDate}
+              onChange={(e) => setLastDoneDate(e.target.value)}
+              required
+              autoFocus
+            />
+            {task.interval_usage_unit && (
+              <input
+                type="number"
+                step="0.1"
+                placeholder={`${task.interval_usage_unit} at completion`}
+                value={lastDoneMeterReading}
+                onChange={(e) => setLastDoneMeterReading(e.target.value)}
+              />
+            )}
+          </div>
+          <div className="form-buttons">
+            <button
+              type="button"
+              className="btn btn-small btn-secondary"
+              onClick={() => {
+                setShowSetLastDone(false);
+                setLastDoneDate('');
+                setLastDoneMeterReading('');
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-small btn-primary"
+              disabled={submitting || !lastDoneDate}
+            >
+              {submitting ? 'Saving...' : 'Set'}
             </button>
           </div>
         </form>
