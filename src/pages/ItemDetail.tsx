@@ -11,6 +11,7 @@ import {
   createReading,
   createItem,
   createTask,
+  updateItem,
   type TaskWithStatus,
 } from '../lib/api';
 import type { Completion, Reading, Item, ItemCategory, IntervalType } from '../lib/types';
@@ -18,7 +19,7 @@ import { StatusBadge } from '../components/StatusBadge';
 
 export function ItemDetail() {
   const { id } = useParams<{ id: string }>();
-  const { data: item, status, error } = useAsync(() => getItem(id!), [id]);
+  const { data: item, status, error, refetch: refetchItem } = useAsync(() => getItem(id!), [id]);
   const {
     data: tasks,
     refetch: refetchTasks,
@@ -36,9 +37,45 @@ export function ItemDetail() {
     [item?.parent_id]
   );
 
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+
   const handleReadingAdded = () => {
     refetchReadings();
     refetchTasks(); // Task status may have changed
+  };
+
+  const startEditing = () => {
+    if (!item) return;
+    setEditName(item.name);
+    setEditDescription(item.description || '');
+    setEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setEditing(false);
+    setEditName('');
+    setEditDescription('');
+  };
+
+  const saveEditing = async () => {
+    if (!item || !editName.trim()) return;
+
+    setSaving(true);
+    try {
+      await updateItem(item.id, {
+        name: editName.trim(),
+        description: editDescription.trim() || undefined,
+      });
+      setEditing(false);
+      refetchItem();
+    } catch (err) {
+      alert('Failed to update item');
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (status === 'loading' || status === 'idle') {
@@ -69,8 +106,57 @@ export function ItemDetail() {
 
       <header className="item-header">
         <span className="item-category">{item.category}</span>
-        <h1>{item.name}</h1>
-        {item.description && <p>{item.description}</p>}
+        {editing ? (
+          <div className="item-edit-form">
+            <input
+              type="text"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="edit-name-input"
+              autoFocus
+              required
+            />
+            <input
+              type="text"
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+              placeholder="Description (optional)"
+              className="edit-description-input"
+            />
+            <div className="edit-actions">
+              <button
+                className="btn btn-primary btn-small"
+                onClick={saveEditing}
+                disabled={saving || !editName.trim()}
+              >
+                {saving ? 'Saving...' : 'Save'}
+              </button>
+              <button
+                className="btn btn-small"
+                onClick={cancelEditing}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <h1 className="item-title clickable" onClick={startEditing} title="Click to edit">
+              {item.name}
+            </h1>
+            {item.description && (
+              <p className="item-description clickable" onClick={startEditing} title="Click to edit">
+                {item.description}
+              </p>
+            )}
+            {!item.description && (
+              <p className="item-description-empty clickable" onClick={startEditing} title="Click to add description">
+                Add description...
+              </p>
+            )}
+          </>
+        )}
       </header>
 
       <ReadingsSection

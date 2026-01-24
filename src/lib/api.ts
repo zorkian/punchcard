@@ -43,6 +43,20 @@ export async function createItem(item: {
   return data.item;
 }
 
+export async function updateItem(
+  id: string,
+  updates: {
+    name?: string;
+    description?: string;
+  }
+): Promise<Item> {
+  const data = await fetchJSON<{ item: Item }>(`/items/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+  return data.item;
+}
+
 export async function getItemChildren(id: string): Promise<Item[]> {
   const data = await fetchJSON<{ items: Item[] }>(`/items/${id}/children`);
   return data.items;
