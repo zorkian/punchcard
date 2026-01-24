@@ -7,11 +7,12 @@
     "dev": "wrangler dev",
     "dev:frontend": "vite",
     "build": "vite build",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "npm run build && wrangler deploy --env production",
+    "deploy:preview": "npm run build && wrangler deploy",
     "db:migrate": "wrangler d1 execute punchcard-db --local --file=schema.sql",
-    "db:migrate:prod": "wrangler d1 execute punchcard-db --file=schema.sql",
+    "db:migrate:prod": "wrangler d1 execute punchcard-db --remote --file=schema.sql",
     "db:seed": "wrangler d1 execute punchcard-db --local --file=seed.sql",
-    "db:seed:prod": "wrangler d1 execute punchcard-db --file=seed.sql"
+    "db:seed:prod": "wrangler d1 execute punchcard-db --remote --file=seed.sql"
   },
   "keywords": [],
   "author": "",

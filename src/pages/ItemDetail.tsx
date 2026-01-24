@@ -12,6 +12,7 @@ import {
   createItem,
   createTask,
   updateItem,
+  updateTask,
   type TaskWithStatus,
 } from '../lib/api';
 import type { Completion, Reading, Item, ItemCategory, IntervalType } from '../lib/types';
@@ -620,7 +621,7 @@ function TasksSection({
       {tasks && tasks.length > 0 ? (
         <div className="tasks-list">
           {tasks.map((task) => (
-            <TaskRow key={task.id} task={task} onComplete={onComplete} />
+            <TaskRow key={task.id} task={task} onComplete={onComplete} onTaskUpdated={onTaskAdded} />
           ))}
         </div>
       ) : (
@@ -633,9 +634,11 @@ function TasksSection({
 function TaskRow({
   task,
   onComplete,
+  onTaskUpdated,
 }: {
   task: TaskWithStatus;
   onComplete: () => void;
+  onTaskUpdated: () => void;
 }) {
   const [showForm, setShowForm] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -643,6 +646,41 @@ function TaskRow({
   const [notes, setNotes] = useState('');
   const [meterReading, setMeterReading] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const startEditing = () => {
+    setEditName(task.name);
+    setEditDescription(task.description || '');
+    setEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setEditing(false);
+    setEditName('');
+    setEditDescription('');
+  };
+
+  const saveEditing = async () => {
+    if (!editName.trim()) return;
+
+    setSaving(true);
+    try {
+      await updateTask(task.id, {
+        name: editName.trim(),
+        description: editDescription.trim() || undefined,
+      });
+      setEditing(false);
+      onTaskUpdated();
+    } catch (err) {
+      alert('Failed to update task');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const loadHistory = async () => {
     if (completions === null) {
@@ -677,12 +715,58 @@ function TaskRow({
   return (
     <div className="task-row">
       <div className="task-info">
-        <div className="task-header">
-          <strong>{task.name}</strong>
-          <StatusBadge status={task.status} />
-        </div>
-        {task.description && (
-          <p className="task-description">{task.description}</p>
+        {editing ? (
+          <div className="task-edit-form">
+            <input
+              type="text"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="edit-task-name-input"
+              autoFocus
+              required
+            />
+            <input
+              type="text"
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+              placeholder="Description (optional)"
+              className="edit-task-description-input"
+            />
+            <div className="edit-actions">
+              <button
+                className="btn btn-primary btn-small"
+                onClick={saveEditing}
+                disabled={saving || !editName.trim()}
+              >
+                {saving ? 'Saving...' : 'Save'}
+              </button>
+              <button
+                className="btn btn-small"
+                onClick={cancelEditing}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="task-header">
+              <strong className="task-name clickable" onClick={startEditing} title="Click to edit">
+                {task.name}
+              </strong>
+              <StatusBadge status={task.status} />
+            </div>
+            {task.description ? (
+              <p className="task-description clickable" onClick={startEditing} title="Click to edit">
+                {task.description}
+              </p>
+            ) : (
+              <p className="task-description-empty clickable" onClick={startEditing} title="Click to add description">
+                Add description...
+              </p>
+            )}
+          </>
         )}
         <div className="task-meta">
           <span className="interval">{formatInterval(task)}</span>

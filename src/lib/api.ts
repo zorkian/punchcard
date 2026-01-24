@@ -97,6 +97,20 @@ export async function createTask(
   return data.task;
 }
 
+export async function updateTask(
+  id: string,
+  updates: {
+    name?: string;
+    description?: string;
+  }
+): Promise<Task> {
+  const data = await fetchJSON<{ task: Task }>(`/tasks/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+  return data.task;
+}
+
 // Completions
 export async function getTaskCompletions(taskId: string): Promise<Completion[]> {
   const data = await fetchJSON<{ completions: Completion[] }>(
