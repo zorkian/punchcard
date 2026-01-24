@@ -1,0 +1,138 @@
+import type { Item, Task, Completion, Reading, TaskStatus } from './types';
+
+const API_BASE = '/api';
+
+async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${url}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options?.headers,
+    },
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: res.statusText })) as { error?: string };
+    throw new Error(body.error || 'Request failed');
+  }
+
+  return res.json();
+}
+
+// Items
+export async function getItems(): Promise<Item[]> {
+  const data = await fetchJSON<{ items: Item[] }>('/items');
+  return data.items;
+}
+
+export async function getItem(id: string): Promise<Item> {
+  const data = await fetchJSON<{ item: Item }>(`/items/${id}`);
+  return data.item;
+}
+
+export async function createItem(item: {
+  name: string;
+  category: string;
+  description?: string;
+  parent_id?: string;
+}): Promise<Item> {
+  const data = await fetchJSON<{ item: Item }>('/items', {
+    method: 'POST',
+    body: JSON.stringify(item),
+  });
+  return data.item;
+}
+
+export async function getItemChildren(id: string): Promise<Item[]> {
+  const data = await fetchJSON<{ items: Item[] }>(`/items/${id}/children`);
+  return data.items;
+}
+
+// Tasks
+export interface TaskWithStatus extends Task {
+  status: TaskStatus;
+  last_completion: Completion | null;
+  due_date: string | null;
+  due_usage: number | null;
+}
+
+export async function getItemTasks(itemId: string, options?: { tree?: boolean }): Promise<TaskWithStatus[]> {
+  const query = options?.tree ? '?tree=true' : '';
+  const data = await fetchJSON<{ tasks: TaskWithStatus[] }>(
+    `/items/${itemId}/tasks${query}`
+  );
+  return data.tasks;
+}
+
+export async function createTask(
+  itemId: string,
+  task: {
+    name: string;
+    description?: string;
+    interval_type: string;
+    interval_months?: number;
+    interval_days?: number;
+    interval_usage_value?: number;
+    interval_usage_unit?: string;
+  }
+): Promise<Task> {
+  const data = await fetchJSON<{ task: Task }>(`/items/${itemId}/tasks`, {
+    method: 'POST',
+    body: JSON.stringify(task),
+  });
+  return data.task;
+}
+
+// Completions
+export async function getTaskCompletions(taskId: string): Promise<Completion[]> {
+  const data = await fetchJSON<{ completions: Completion[] }>(
+    `/tasks/${taskId}/completions`
+  );
+  return data.completions;
+}
+
+export async function createCompletion(
+  taskId: string,
+  completion: {
+    completed_at?: string;
+    notes?: string;
+    meter_reading?: number;
+    meter_type?: string;
+  }
+): Promise<Completion> {
+  const data = await fetchJSON<{ completion: Completion }>(
+    `/tasks/${taskId}/completions`,
+    {
+      method: 'POST',
+      body: JSON.stringify(completion),
+    }
+  );
+  return data.completion;
+}
+
+// Readings
+export async function getItemReadings(itemId: string): Promise<Reading[]> {
+  const data = await fetchJSON<{ readings: Reading[] }>(
+    `/items/${itemId}/readings`
+  );
+  return data.readings;
+}
+
+export async function createReading(
+  itemId: string,
+  reading: {
+    meter_type: string;
+    value: number;
+    recorded_at?: string;
+    notes?: string;
+  }
+): Promise<Reading> {
+  const data = await fetchJSON<{ reading: Reading }>(
+    `/items/${itemId}/readings`,
+    {
+      method: 'POST',
+      body: JSON.stringify(reading),
+    }
+  );
+  return data.reading;
+}

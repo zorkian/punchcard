@@ -1,0 +1,145 @@
+import { Hono } from 'hono';
+import { ulid } from 'ulid';
+import type { Completion, Task } from '../lib/types';
+
+type Env = {
+  Bindings: {
+    DB: D1Database;
+    FILES: R2Bucket;
+    ENVIRONMENT: string;
+  };
+  Variables: {
+    userEmail: string;
+  };
+};
+
+const completions = new Hono<Env>();
+
+// GET /api/tasks/:taskId/completions - List completions for a task
+completions.get('/tasks/:taskId/completions', async (c) => {
+  const taskId = c.req.param('taskId');
+
+  // Verify task exists
+  const task = await c.env.DB.prepare('SELECT id FROM tasks WHERE id = ?')
+    .bind(taskId)
+    .first();
+
+  if (!task) {
+    return c.json({ error: 'Task not found' }, 404);
+  }
+
+  const result = await c.env.DB.prepare(
+    'SELECT * FROM completions WHERE task_id = ? ORDER BY completed_at DESC'
+  )
+    .bind(taskId)
+    .all<Completion>();
+
+  return c.json({ completions: result.results });
+});
+
+// POST /api/tasks/:taskId/completions - Create completion for a task
+completions.post('/tasks/:taskId/completions', async (c) => {
+  const taskId = c.req.param('taskId');
+
+  // Verify task exists and get item_id
+  const task = await c.env.DB.prepare('SELECT * FROM tasks WHERE id = ?')
+    .bind(taskId)
+    .first<Task>();
+
+  if (!task) {
+    return c.json({ error: 'Task not found' }, 404);
+  }
+
+  const body = await c.req.json<{
+    completed_at?: string;
+    notes?: string;
+    meter_reading?: number;
+    meter_type?: string;
+  }>();
+
+  const id = ulid();
+  const now = new Date().toISOString();
+  const userEmail = c.get('userEmail');
+  const completedAt = body.completed_at || now;
+
+  await c.env.DB.prepare(
+    `INSERT INTO completions (id, task_id, completed_at, notes, meter_reading, meter_type, completed_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      id,
+      taskId,
+      completedAt,
+      body.notes || null,
+      body.meter_reading ?? null,
+      body.meter_type || null,
+      userEmail,
+      now
+    )
+    .run();
+
+  // If meter reading was provided, also create a reading record
+  if (body.meter_reading !== undefined && body.meter_type) {
+    const readingId = ulid();
+    await c.env.DB.prepare(
+      `INSERT INTO readings (id, item_id, meter_type, value, recorded_at, recorded_by, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        readingId,
+        task.item_id,
+        body.meter_type,
+        body.meter_reading,
+        completedAt,
+        userEmail,
+        `Recorded with task completion: ${task.name}`,
+        now
+      )
+      .run();
+  }
+
+  const completion = await c.env.DB.prepare(
+    'SELECT * FROM completions WHERE id = ?'
+  )
+    .bind(id)
+    .first<Completion>();
+
+  return c.json({ completion }, 201);
+});
+
+// GET /api/completions/:id - Get single completion
+completions.get('/completions/:id', async (c) => {
+  const id = c.req.param('id');
+  const completion = await c.env.DB.prepare(
+    'SELECT * FROM completions WHERE id = ?'
+  )
+    .bind(id)
+    .first<Completion>();
+
+  if (!completion) {
+    return c.json({ error: 'Completion not found' }, 404);
+  }
+
+  return c.json({ completion });
+});
+
+// DELETE /api/completions/:id - Delete completion
+completions.delete('/completions/:id', async (c) => {
+  const id = c.req.param('id');
+
+  const existing = await c.env.DB.prepare(
+    'SELECT * FROM completions WHERE id = ?'
+  )
+    .bind(id)
+    .first<Completion>();
+
+  if (!existing) {
+    return c.json({ error: 'Completion not found' }, 404);
+  }
+
+  await c.env.DB.prepare('DELETE FROM completions WHERE id = ?').bind(id).run();
+
+  return c.json({ success: true });
+});
+
+export default completions;

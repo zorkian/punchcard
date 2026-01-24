@@ -1,0 +1,35 @@
+{
+  "name": "punchcard",
+  "version": "1.0.0",
+  "description": "A simple web app for tracking recurring maintenance items across vehicles, property, and equipment. Built to run entirely on Cloudflare's developer platform.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "dev:frontend": "vite",
+    "build": "vite build",
+    "deploy": "npm run build && wrangler deploy",
+    "db:migrate": "wrangler d1 execute punchcard-db --local --file=schema.sql",
+    "db:migrate:prod": "wrangler d1 execute punchcard-db --file=schema.sql",
+    "db:seed": "wrangler d1 execute punchcard-db --local --file=seed.sql",
+    "db:seed:prod": "wrangler d1 execute punchcard-db --file=seed.sql"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "hono": "^4.11.5",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "react-router-dom": "^7.13.0",
+    "ulid": "^3.0.2"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260124.0",
+    "@types/react": "^19.2.9",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "wrangler": "^4.60.0"
+  }
+}

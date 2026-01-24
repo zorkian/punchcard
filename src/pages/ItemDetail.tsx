@@ -1,0 +1,728 @@
+import { useState } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import { useAsync } from '../lib/hooks';
+import {
+  getItem,
+  getItemTasks,
+  getItemChildren,
+  getItemReadings,
+  getTaskCompletions,
+  createCompletion,
+  createReading,
+  createItem,
+  createTask,
+  type TaskWithStatus,
+} from '../lib/api';
+import type { Completion, Reading, Item, ItemCategory, IntervalType } from '../lib/types';
+import { StatusBadge } from '../components/StatusBadge';
+
+export function ItemDetail() {
+  const { id } = useParams<{ id: string }>();
+  const { data: item, status, error } = useAsync(() => getItem(id!), [id]);
+  const {
+    data: tasks,
+    refetch: refetchTasks,
+  } = useAsync(() => getItemTasks(id!), [id]);
+  const {
+    data: children,
+    refetch: refetchChildren,
+  } = useAsync(() => getItemChildren(id!), [id]);
+  const {
+    data: readings,
+    refetch: refetchReadings,
+  } = useAsync(() => getItemReadings(id!), [id]);
+  const { data: parent } = useAsync(
+    () => (item?.parent_id ? getItem(item.parent_id) : Promise.resolve(null)),
+    [item?.parent_id]
+  );
+
+  const handleReadingAdded = () => {
+    refetchReadings();
+    refetchTasks(); // Task status may have changed
+  };
+
+  if (status === 'loading' || status === 'idle') {
+    return <div className="loading">Loading...</div>;
+  }
+
+  if (status === 'error') {
+    return <div className="error">Error: {error.message}</div>;
+  }
+
+  if (!item) {
+    return <div className="error">Item not found</div>;
+  }
+
+  return (
+    <div>
+      <nav className="breadcrumb">
+        <Link to="/">Dashboard</Link>
+        {parent && (
+          <>
+            <span className="breadcrumb-sep">›</span>
+            <Link to={`/items/${parent.id}`}>{parent.name}</Link>
+          </>
+        )}
+        <span className="breadcrumb-sep">›</span>
+        <span className="breadcrumb-current">{item.name}</span>
+      </nav>
+
+      <header className="item-header">
+        <span className="item-category">{item.category}</span>
+        <h1>{item.name}</h1>
+        {item.description && <p>{item.description}</p>}
+      </header>
+
+      <ReadingsSection
+        itemId={id!}
+        readings={readings}
+        onReadingAdded={handleReadingAdded}
+      />
+
+      <ChildrenSection
+        parentId={id!}
+        children={children}
+        onChildAdded={refetchChildren}
+      />
+
+      <TasksSection
+        itemId={id!}
+        tasks={tasks}
+        onTaskAdded={refetchTasks}
+        onComplete={() => { refetchTasks(); refetchReadings(); }}
+      />
+    </div>
+  );
+}
+
+function ReadingsSection({
+  itemId,
+  readings,
+  onReadingAdded,
+}: {
+  itemId: string;
+  readings: Reading[] | null;
+  onReadingAdded: () => void;
+}) {
+  const [editingType, setEditingType] = useState<string | null>(null);
+  const [showNewForm, setShowNewForm] = useState(false);
+  const [newMeterType, setNewMeterType] = useState('');
+  const [value, setValue] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent, meterType: string) => {
+    e.preventDefault();
+    if (!meterType || !value) return;
+
+    setSubmitting(true);
+    try {
+      await createReading(itemId, {
+        meter_type: meterType,
+        value: parseFloat(value),
+      });
+      setValue('');
+      setEditingType(null);
+      setShowNewForm(false);
+      setNewMeterType('');
+      onReadingAdded();
+    } catch (err) {
+      alert('Failed to save reading');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const startEditing = (type: string, currentValue: number) => {
+    setEditingType(type);
+    setValue(currentValue.toString());
+    setShowNewForm(false);
+  };
+
+  const cancelEditing = () => {
+    setEditingType(null);
+    setShowNewForm(false);
+    setValue('');
+    setNewMeterType('');
+  };
+
+  return (
+    <section className="section readings-section">
+      <div className="section-header">
+        <h2>Current Readings</h2>
+        {!showNewForm && !editingType && (
+          <button
+            className="btn btn-small"
+            onClick={() => setShowNewForm(true)}
+          >
+            + New Reading
+          </button>
+        )}
+        {(showNewForm || editingType) && (
+          <button className="btn btn-small" onClick={cancelEditing}>
+            Cancel
+          </button>
+        )}
+      </div>
+
+      {readings && readings.length > 0 ? (
+        <div className="readings-grid">
+          {readings.map((r) => (
+            <div key={r.meter_type} className="reading-card">
+              {editingType === r.meter_type ? (
+                <form onSubmit={(e) => handleSubmit(e, r.meter_type)} className="reading-edit-form">
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    autoFocus
+                    required
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-small btn-primary"
+                    disabled={submitting}
+                  >
+                    {submitting ? '...' : 'Save'}
+                  </button>
+                </form>
+              ) : (
+                <div
+                  className="reading-value clickable"
+                  onClick={() => startEditing(r.meter_type, r.value)}
+                  title="Click to update"
+                >
+                  {r.value.toLocaleString()}
+                </div>
+              )}
+              <div className="reading-type">{r.meter_type}</div>
+              <div className="reading-date">
+                as of {new Date(r.recorded_at).toLocaleDateString()}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        !showNewForm && <p className="empty-text">No readings recorded yet.</p>
+      )}
+
+      {showNewForm && (
+        <form className="reading-form" onSubmit={(e) => handleSubmit(e, newMeterType)}>
+          <div className="form-row">
+            <input
+              type="text"
+              placeholder="Type (e.g., hours, miles)"
+              value={newMeterType}
+              onChange={(e) => setNewMeterType(e.target.value)}
+              autoFocus
+              required
+            />
+            <input
+              type="number"
+              step="0.1"
+              placeholder="Value"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              required
+            />
+            <button
+              type="submit"
+              className="btn btn-small btn-primary"
+              disabled={submitting}
+            >
+              {submitting ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function ChildrenSection({
+  parentId,
+  children,
+  onChildAdded,
+}: {
+  parentId: string;
+  children: Item[] | null;
+  onChildAdded: () => void;
+}) {
+  const [showForm, setShowForm] = useState(false);
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<ItemCategory>('equipment');
+  const [description, setDescription] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const categories: ItemCategory[] = [
+    'engine',
+    'prop',
+    'equipment',
+    'other',
+  ];
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name) return;
+
+    setSubmitting(true);
+    try {
+      await createItem({
+        name,
+        category,
+        description: description || undefined,
+        parent_id: parentId,
+      });
+      setName('');
+      setCategory('equipment');
+      setDescription('');
+      setShowForm(false);
+      onChildAdded();
+    } catch (err) {
+      alert('Failed to add component');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <section className="section">
+      <div className="section-header">
+        <h2>Components</h2>
+        <button
+          className="btn btn-small"
+          onClick={() => setShowForm(!showForm)}
+        >
+          {showForm ? 'Cancel' : 'Add Component'}
+        </button>
+      </div>
+
+      {showForm && (
+        <form className="component-form" onSubmit={handleSubmit}>
+          <div className="form-group">
+            <input
+              type="text"
+              placeholder="Component name (e.g., IO-540 Engine)"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ItemCategory)}
+            >
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <input
+              type="text"
+              placeholder="Description (optional)"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting}
+          >
+            {submitting ? 'Adding...' : 'Add Component'}
+          </button>
+        </form>
+      )}
+
+      {children && children.length > 0 ? (
+        <div className="children-list">
+          {children.map((child) => (
+            <ChildItem key={child.id} child={child} />
+          ))}
+        </div>
+      ) : (
+        !showForm && <p className="empty-text">No components yet.</p>
+      )}
+    </section>
+  );
+}
+
+function ChildItem({ child }: { child: Item }) {
+  // Fetch tasks including descendants to show cascaded status
+  const { data: tasks } = useAsync(() => getItemTasks(child.id, { tree: true }), [child.id]);
+
+  const hasOverdue = tasks?.some((t) => t.status === 'overdue') ?? false;
+  const hasDueSoon = tasks?.some((t) => t.status === 'due_soon') ?? false;
+
+  return (
+    <Link to={`/items/${child.id}`} className="child-item">
+      <span className="item-category">{child.category}</span>
+      <span>{child.name}</span>
+      {hasOverdue && <StatusBadge status="overdue" />}
+      {!hasOverdue && hasDueSoon && <StatusBadge status="due_soon" />}
+    </Link>
+  );
+}
+
+function TasksSection({
+  itemId,
+  tasks,
+  onTaskAdded,
+  onComplete,
+}: {
+  itemId: string;
+  tasks: TaskWithStatus[] | null;
+  onTaskAdded: () => void;
+  onComplete: () => void;
+}) {
+  const [showForm, setShowForm] = useState(false);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [intervalType, setIntervalType] = useState<IntervalType>('calendar');
+  const [intervalMonths, setIntervalMonths] = useState('12');
+  const [intervalDays, setIntervalDays] = useState('');
+  const [intervalUsageValue, setIntervalUsageValue] = useState('');
+  const [intervalUsageUnit, setIntervalUsageUnit] = useState('hours');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name) return;
+
+    setSubmitting(true);
+    try {
+      await createTask(itemId, {
+        name,
+        description: description || undefined,
+        interval_type: intervalType,
+        interval_months: intervalMonths ? parseInt(intervalMonths) : undefined,
+        interval_days: intervalDays ? parseInt(intervalDays) : undefined,
+        interval_usage_value: intervalUsageValue ? parseFloat(intervalUsageValue) : undefined,
+        interval_usage_unit: intervalUsageValue ? intervalUsageUnit : undefined,
+      });
+      setName('');
+      setDescription('');
+      setIntervalType('calendar');
+      setIntervalMonths('12');
+      setIntervalDays('');
+      setIntervalUsageValue('');
+      setIntervalUsageUnit('hours');
+      setShowForm(false);
+      onTaskAdded();
+    } catch (err) {
+      alert('Failed to add task');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const showCalendarFields = ['calendar', 'calendar_or_usage'].includes(intervalType);
+  const showDaysFields = ['days', 'days_or_usage'].includes(intervalType);
+  const showUsageFields = ['usage', 'calendar_or_usage', 'days_or_usage'].includes(intervalType);
+
+  return (
+    <section className="section">
+      <div className="section-header">
+        <h2>Maintenance Tasks</h2>
+        <button
+          className="btn btn-small"
+          onClick={() => setShowForm(!showForm)}
+        >
+          {showForm ? 'Cancel' : 'Add Task'}
+        </button>
+      </div>
+
+      {showForm && (
+        <form className="task-form" onSubmit={handleSubmit}>
+          <div className="form-group">
+            <input
+              type="text"
+              placeholder="Task name (e.g., Oil Change)"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <input
+              type="text"
+              placeholder="Description (optional)"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+          <div className="form-group">
+            <label>Interval Type</label>
+            <select
+              value={intervalType}
+              onChange={(e) => setIntervalType(e.target.value as IntervalType)}
+            >
+              <option value="once">One-time</option>
+              <option value="calendar">Calendar (months)</option>
+              <option value="days">Days</option>
+              <option value="usage">Usage-based</option>
+              <option value="calendar_or_usage">Calendar or Usage</option>
+              <option value="days_or_usage">Days or Usage</option>
+            </select>
+          </div>
+
+          {showCalendarFields && (
+            <div className="form-group">
+              <label>Every N months</label>
+              <input
+                type="number"
+                min="1"
+                placeholder="12"
+                value={intervalMonths}
+                onChange={(e) => setIntervalMonths(e.target.value)}
+              />
+            </div>
+          )}
+
+          {showDaysFields && (
+            <div className="form-group">
+              <label>Every N days</label>
+              <input
+                type="number"
+                min="1"
+                placeholder="90"
+                value={intervalDays}
+                onChange={(e) => setIntervalDays(e.target.value)}
+              />
+            </div>
+          )}
+
+          {showUsageFields && (
+            <div className="form-row">
+              <div className="form-group" style={{ flex: 1 }}>
+                <label>Every N</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="0.1"
+                  placeholder="100"
+                  value={intervalUsageValue}
+                  onChange={(e) => setIntervalUsageValue(e.target.value)}
+                />
+              </div>
+              <div className="form-group" style={{ flex: 1 }}>
+                <label>Unit</label>
+                <input
+                  type="text"
+                  placeholder="hours"
+                  value={intervalUsageUnit}
+                  onChange={(e) => setIntervalUsageUnit(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting}
+          >
+            {submitting ? 'Adding...' : 'Add Task'}
+          </button>
+        </form>
+      )}
+
+      {tasks && tasks.length > 0 ? (
+        <div className="tasks-list">
+          {tasks.map((task) => (
+            <TaskRow key={task.id} task={task} onComplete={onComplete} />
+          ))}
+        </div>
+      ) : (
+        !showForm && <p className="empty-text">No tasks yet.</p>
+      )}
+    </section>
+  );
+}
+
+function TaskRow({
+  task,
+  onComplete,
+}: {
+  task: TaskWithStatus;
+  onComplete: () => void;
+}) {
+  const [showForm, setShowForm] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [completions, setCompletions] = useState<Completion[] | null>(null);
+  const [notes, setNotes] = useState('');
+  const [meterReading, setMeterReading] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadHistory = async () => {
+    if (completions === null) {
+      const data = await getTaskCompletions(task.id);
+      setCompletions(data);
+    }
+    setShowHistory(!showHistory);
+  };
+
+  const handleComplete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+
+    try {
+      await createCompletion(task.id, {
+        notes: notes || undefined,
+        meter_reading: meterReading ? parseFloat(meterReading) : undefined,
+        meter_type: task.interval_usage_unit || undefined,
+      });
+      setShowForm(false);
+      setNotes('');
+      setMeterReading('');
+      setCompletions(null); // Reset to refetch on next view
+      onComplete();
+    } catch (err) {
+      alert('Failed to log completion');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="task-row">
+      <div className="task-info">
+        <div className="task-header">
+          <strong>{task.name}</strong>
+          <StatusBadge status={task.status} />
+        </div>
+        {task.description && (
+          <p className="task-description">{task.description}</p>
+        )}
+        <div className="task-meta">
+          <span className="interval">{formatInterval(task)}</span>
+          {task.last_completion && (
+            <span className="last-done">
+              Last: {new Date(task.last_completion.completed_at).toLocaleDateString()}
+            </span>
+          )}
+          {task.due_date && (
+            <span className="due-date">
+              Due: {new Date(task.due_date).toLocaleDateString()}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="task-actions">
+        <button
+          className="btn btn-small btn-secondary"
+          onClick={loadHistory}
+        >
+          {showHistory ? 'Hide History' : 'History'}
+        </button>
+        {!showForm ? (
+          <button
+            className="btn btn-small btn-primary"
+            onClick={() => setShowForm(true)}
+          >
+            Log Completion
+          </button>
+        ) : null}
+      </div>
+
+      {showForm && (
+        <form className="completion-form" onSubmit={handleComplete}>
+          <textarea
+            placeholder="Notes (optional)"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={2}
+          />
+          {task.interval_usage_unit && (
+            <input
+              type="number"
+              step="0.1"
+              placeholder={`Current ${task.interval_usage_unit}`}
+              value={meterReading}
+              onChange={(e) => setMeterReading(e.target.value)}
+            />
+          )}
+          <div className="form-buttons">
+            <button
+              type="button"
+              className="btn btn-small btn-secondary"
+              onClick={() => setShowForm(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-small btn-primary"
+              disabled={submitting}
+            >
+              {submitting ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {showHistory && (
+        <div className="completion-history">
+          <h4>Completion History</h4>
+          {completions === null ? (
+            <p className="empty-text">Loading...</p>
+          ) : completions.length === 0 ? (
+            <p className="empty-text">No completions recorded yet.</p>
+          ) : (
+            <ul className="history-list">
+              {completions.map((c) => (
+                <li key={c.id} className="history-item">
+                  <div className="history-date">
+                    {new Date(c.completed_at).toLocaleDateString()}
+                    {c.meter_reading !== null && (
+                      <span className="history-reading">
+                        @ {c.meter_reading} {c.meter_type}
+                      </span>
+                    )}
+                  </div>
+                  {c.notes && <p className="history-notes">{c.notes}</p>}
+                  <div className="history-by">by {c.completed_by}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatInterval(task: TaskWithStatus): string {
+  const parts: string[] = [];
+
+  if (task.interval_type === 'once') {
+    return 'One-time';
+  }
+
+  if (task.interval_months) {
+    parts.push(
+      task.interval_months === 12
+        ? 'Annual'
+        : task.interval_months === 24
+          ? 'Biennial'
+          : `Every ${task.interval_months} months`
+    );
+  }
+
+  if (task.interval_days) {
+    parts.push(`Every ${task.interval_days} days`);
+  }
+
+  if (task.interval_usage_value && task.interval_usage_unit) {
+    parts.push(`Every ${task.interval_usage_value} ${task.interval_usage_unit}`);
+  }
+
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0];
+  return parts.join(' or ');
+}

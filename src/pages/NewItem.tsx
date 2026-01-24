@@ -1,0 +1,110 @@
+import { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import { createItem } from '../lib/api';
+import type { ItemCategory } from '../lib/types';
+
+const CATEGORIES: { value: ItemCategory; label: string }[] = [
+  { value: 'vehicle', label: 'Vehicle' },
+  { value: 'aircraft', label: 'Aircraft' },
+  { value: 'property', label: 'Property' },
+  { value: 'equipment', label: 'Equipment' },
+  { value: 'other', label: 'Other' },
+];
+
+export function NewItem() {
+  const navigate = useNavigate();
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<ItemCategory>('vehicle');
+  const [description, setDescription] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      setError('Name is required');
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+
+    try {
+      const item = await createItem({
+        name: name.trim(),
+        category,
+        description: description.trim() || undefined,
+      });
+      navigate(`/items/${item.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create item');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div>
+      <Link to="/" className="back-link">
+        ← Back to Dashboard
+      </Link>
+
+      <h1>Add New Item</h1>
+
+      <form className="form" onSubmit={handleSubmit}>
+        {error && <div className="form-error">{error}</div>}
+
+        <div className="form-group">
+          <label htmlFor="name">Name *</label>
+          <input
+            id="name"
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g., 2020 Toyota Tacoma, N12345"
+            required
+          />
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="category">Category *</label>
+          <select
+            id="category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as ItemCategory)}
+          >
+            {CATEGORIES.map((cat) => (
+              <option key={cat.value} value={cat.value}>
+                {cat.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="description">Description</label>
+          <textarea
+            id="description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Optional details..."
+            rows={3}
+          />
+        </div>
+
+        <div className="form-buttons">
+          <Link to="/" className="btn btn-secondary">
+            Cancel
+          </Link>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting}
+          >
+            {submitting ? 'Creating...' : 'Create Item'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
