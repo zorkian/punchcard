@@ -156,14 +156,14 @@ export function ItemDetail() {
                 {saving ? 'Saving...' : 'Save'}
               </button>
               <button
-                className="btn btn-small"
+                className="btn btn-secondary btn-small"
                 onClick={cancelEditing}
                 disabled={saving}
               >
                 Cancel
               </button>
               <button
-                className="btn btn-small btn-danger"
+                className="btn btn-small btn-danger btn-delete"
                 onClick={handleDeleteItem}
                 disabled={saving || deleting}
               >
@@ -828,11 +828,18 @@ function TaskRow({
                 {saving ? 'Saving...' : 'Save'}
               </button>
               <button
-                className="btn btn-small"
+                className="btn btn-secondary btn-small"
                 onClick={cancelEditing}
                 disabled={saving}
               >
                 Cancel
+              </button>
+              <button
+                className="btn btn-small btn-danger btn-delete"
+                onClick={handleDeleteTask}
+                disabled={saving || deleting}
+              >
+                {deleting ? 'Deleting...' : 'Delete'}
               </button>
             </div>
           </div>
@@ -889,13 +896,6 @@ function TaskRow({
           onClick={loadHistory}
         >
           {showHistory ? 'Hide History' : 'History'}
-        </button>
-        <button
-          className="btn btn-small btn-danger"
-          onClick={handleDeleteTask}
-          disabled={deleting}
-        >
-          {deleting ? 'Deleting...' : 'Delete'}
         </button>
         {!showForm ? (
           <button
