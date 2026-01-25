@@ -262,6 +262,15 @@ h2 {
   border-bottom: 1px solid var(--color-border);
 }
 
+.tasks-overdue {
+  border-color: var(--color-danger);
+}
+
+.tasks-overdue h2 {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
 .tasks-due-list {
   display: flex;
   flex-direction: column;
@@ -989,6 +998,39 @@ a:hover {
   display: flex;
   gap: 0.375rem;
   justify-content: flex-end;
+}
+
+.completion-form-row {
+  display: flex;
+  gap: 1rem;
+}
+
+.completion-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.completion-date-field label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.completion-date-field input {
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.completion-date-field input:focus {
+  outline: none;
+  border-color: var(--color-accent);
 }
 
 .meter-reading-field {

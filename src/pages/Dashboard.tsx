@@ -30,21 +30,43 @@ export function Dashboard() {
 
   // Filter tasks that need attention
   const overdueTasks = allTasks?.filter((t) => t.status === 'overdue') ?? [];
-  const dueSoonTasks = allTasks?.filter((t) => t.status === 'due_soon') ?? [];
-  const hasTasksDue = overdueTasks.length > 0 || dueSoonTasks.length > 0;
+
+  // Get tasks coming up in the next 90 days (excluding overdue)
+  const now = new Date();
+  const ninetyDaysOut = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
+
+  const upcomingTasks = (allTasks ?? [])
+    .filter((t) => {
+      if (t.status === 'overdue') return false;
+      if (!t.due_date) return false;
+      const dueDate = new Date(t.due_date);
+      return dueDate <= ninetyDaysOut;
+    })
+    .sort((a, b) => {
+      if (!a.due_date || !b.due_date) return 0;
+      return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
+    });
 
   return (
     <div>
       <h1>Dashboard</h1>
 
-      {hasTasksDue && (
-        <section className="section tasks-due-section">
-          <h2>Tasks Needing Attention</h2>
+      {overdueTasks.length > 0 && (
+        <section className="section tasks-due-section tasks-overdue">
+          <h2>Overdue</h2>
           <div className="tasks-due-list">
             {overdueTasks.map((task) => (
               <TaskDueRow key={task.id} task={task} />
             ))}
-            {dueSoonTasks.map((task) => (
+          </div>
+        </section>
+      )}
+
+      {upcomingTasks.length > 0 && (
+        <section className="section tasks-due-section tasks-upcoming">
+          <h2>Coming Up (Next 90 Days)</h2>
+          <div className="tasks-due-list">
+            {upcomingTasks.map((task) => (
               <TaskDueRow key={task.id} task={task} />
             ))}
           </div>

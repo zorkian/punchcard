@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAsync } from '../lib/hooks';
 import {
@@ -47,6 +47,13 @@ export function ItemDetail() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  // Reset editing state when navigating to a different item
+  useEffect(() => {
+    setEditing(false);
+    setEditName('');
+    setEditDescription('');
+  }, [id]);
+
   const handleReadingAdded = () => {
     refetchReadings();
     refetchTasks(); // Task status may have changed
@@ -94,6 +101,8 @@ export function ItemDetail() {
     setDeleting(true);
     try {
       await deleteItem(item.id);
+      // Reset editing state before navigation
+      setEditing(false);
       // Navigate to parent or dashboard
       navigate(parent ? `/items/${parent.id}` : '/');
     } catch (err) {
@@ -683,6 +692,7 @@ function TaskRow({
   const [showForm, setShowForm] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [completions, setCompletions] = useState<Completion[] | null>(null);
+  const [completedDate, setCompletedDate] = useState('');
   const [notes, setNotes] = useState('');
   const [meterReading, setMeterReading] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -756,12 +766,19 @@ function TaskRow({
     setSubmitting(true);
 
     try {
+      // Convert date to ISO string at end of day
+      const completedAt = completedDate
+        ? new Date(completedDate + 'T23:59:59').toISOString()
+        : undefined;
+
       await createCompletion(task.id, {
+        completed_at: completedAt,
         notes: notes || undefined,
         meter_reading: meterReading ? parseFloat(meterReading) : undefined,
         meter_type: task.interval_usage_unit || undefined,
       });
       setShowForm(false);
+      setCompletedDate('');
       setNotes('');
       setMeterReading('');
       setCompletions(null); // Reset to refetch on next view
@@ -902,6 +919,7 @@ function TaskRow({
             className="btn btn-small btn-primary"
             onClick={() => {
               setShowForm(true);
+              setCompletedDate(new Date().toISOString().split('T')[0]);
               if (currentReading !== undefined) {
                 setMeterReading(currentReading.toString());
               }
@@ -914,23 +932,34 @@ function TaskRow({
 
       {showForm && (
         <form className="completion-form" onSubmit={handleComplete}>
+          <div className="completion-form-row">
+            <div className="completion-date-field">
+              <label>Completed on</label>
+              <input
+                type="date"
+                value={completedDate}
+                onChange={(e) => setCompletedDate(e.target.value)}
+                required
+              />
+            </div>
+            {task.interval_usage_unit && (
+              <div className="meter-reading-field">
+                <label>{task.interval_usage_unit} at completion</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={meterReading}
+                  onChange={(e) => setMeterReading(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
           <textarea
             placeholder="Notes (optional)"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
           />
-          {task.interval_usage_unit && (
-            <div className="meter-reading-field">
-              <label>Current {task.interval_usage_unit}</label>
-              <input
-                type="number"
-                step="0.1"
-                value={meterReading}
-                onChange={(e) => setMeterReading(e.target.value)}
-              />
-            </div>
-          )}
           <div className="form-buttons">
             <button
               type="button"
