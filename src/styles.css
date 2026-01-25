@@ -687,6 +687,19 @@ h2 {
   justify-content: flex-end;
 }
 
+.meter-reading-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.meter-reading-field label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  text-transform: capitalize;
+}
+
 /* Forms */
 .form {
   max-width: 500px;

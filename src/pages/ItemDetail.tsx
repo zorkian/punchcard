@@ -175,6 +175,7 @@ export function ItemDetail() {
       <TasksSection
         itemId={id!}
         tasks={tasks}
+        readings={readings}
         onTaskAdded={refetchTasks}
         onComplete={() => { refetchTasks(); refetchReadings(); }}
       />
@@ -458,11 +459,13 @@ function ChildItem({ child }: { child: Item }) {
 function TasksSection({
   itemId,
   tasks,
+  readings,
   onTaskAdded,
   onComplete,
 }: {
   itemId: string;
   tasks: TaskWithStatus[] | null;
+  readings: Reading[] | null;
   onTaskAdded: () => void;
   onComplete: () => void;
 }) {
@@ -621,7 +624,7 @@ function TasksSection({
       {tasks && tasks.length > 0 ? (
         <div className="tasks-list">
           {tasks.map((task) => (
-            <TaskRow key={task.id} task={task} onComplete={onComplete} onTaskUpdated={onTaskAdded} />
+            <TaskRow key={task.id} task={task} readings={readings} onComplete={onComplete} onTaskUpdated={onTaskAdded} />
           ))}
         </div>
       ) : (
@@ -633,13 +636,20 @@ function TasksSection({
 
 function TaskRow({
   task,
+  readings,
   onComplete,
   onTaskUpdated,
 }: {
   task: TaskWithStatus;
+  readings: Reading[] | null;
   onComplete: () => void;
   onTaskUpdated: () => void;
 }) {
+  // Get current reading for this task's usage unit
+  const currentReading = task.interval_usage_unit
+    ? readings?.find((r) => r.meter_type === task.interval_usage_unit)?.value
+    : undefined;
+
   const [showForm, setShowForm] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [completions, setCompletions] = useState<Completion[] | null>(null);
@@ -736,7 +746,7 @@ function TaskRow({
       setCompletions(null);
       onComplete();
     } catch (err) {
-      alert('Failed to set last done date');
+      alert(err instanceof Error ? err.message : 'Failed to set last done date');
     } finally {
       setSubmitting(false);
     }
@@ -831,7 +841,12 @@ function TaskRow({
         {!showForm ? (
           <button
             className="btn btn-small btn-primary"
-            onClick={() => setShowForm(true)}
+            onClick={() => {
+              setShowForm(true);
+              if (currentReading !== undefined) {
+                setMeterReading(currentReading.toString());
+              }
+            }}
           >
             Log Completion
           </button>
@@ -847,13 +862,15 @@ function TaskRow({
             rows={2}
           />
           {task.interval_usage_unit && (
-            <input
-              type="number"
-              step="0.1"
-              placeholder={`Current ${task.interval_usage_unit}`}
-              value={meterReading}
-              onChange={(e) => setMeterReading(e.target.value)}
-            />
+            <div className="meter-reading-field">
+              <label>Current {task.interval_usage_unit}</label>
+              <input
+                type="number"
+                step="0.1"
+                value={meterReading}
+                onChange={(e) => setMeterReading(e.target.value)}
+              />
+            </div>
           )}
           <div className="form-buttons">
             <button
