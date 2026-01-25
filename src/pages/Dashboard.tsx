@@ -109,18 +109,90 @@ export function Dashboard() {
         )}
       </section>
 
+      <ItemsByLocation
+        items={filteredItems}
+        locations={locations}
+        selectedLocationId={selectedLocationId}
+      />
+    </div>
+  );
+}
+
+function ItemsByLocation({
+  items,
+  locations,
+  selectedLocationId,
+}: {
+  items: Item[];
+  locations: Location[] | null;
+  selectedLocationId: string;
+}) {
+  // Group items by location
+  const locationMap = new Map<string | null, Item[]>();
+
+  for (const item of items) {
+    const key = item.location_id;
+    if (!locationMap.has(key)) {
+      locationMap.set(key, []);
+    }
+    locationMap.get(key)!.push(item);
+  }
+
+  // Build ordered list of location groups
+  const groups: { id: string | null; name: string; items: Item[] }[] = [];
+
+  // Add locations in order (those that have items)
+  if (locations) {
+    for (const loc of locations) {
+      const locItems = locationMap.get(loc.id);
+      if (locItems && locItems.length > 0) {
+        groups.push({ id: loc.id, name: loc.name, items: locItems });
+      }
+    }
+  }
+
+  // Add items with no location at the end
+  const noLocationItems = locationMap.get(null);
+  if (noLocationItems && noLocationItems.length > 0) {
+    groups.push({ id: null, name: 'No Location', items: noLocationItems });
+  }
+
+  if (items.length === 0) {
+    return (
+      <section className="section">
+        <h2>Items</h2>
+        <p className="empty-text">No items at this location.</p>
+      </section>
+    );
+  }
+
+  // If filtering by location, don't show location headers
+  if (selectedLocationId) {
+    return (
       <section className="section">
         <h2>Items</h2>
         <div className="items-grid">
-          {filteredItems.map((item) => (
+          {items.map((item) => (
             <ItemCard key={item.id} item={item} />
           ))}
         </div>
-        {filteredItems.length === 0 && items.length > 0 && (
-          <p className="empty-text">No items at this location.</p>
-        )}
       </section>
-    </div>
+    );
+  }
+
+  return (
+    <>
+      {groups.map((group) => (
+        <section key={group.id ?? 'none'} className="section">
+          <h2>{group.name}</h2>
+          <div className="items-grid">
+            {group.items.map((item) => (
+              <ItemCard key={item.id} item={item} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
   );
 }
 
