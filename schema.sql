@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
     parent_id TEXT REFERENCES items(id) ON DELETE CASCADE,
     location_id TEXT REFERENCES locations(id) ON DELETE SET NULL,
+    is_personal INTEGER NOT NULL DEFAULT 0,
     name TEXT NOT NULL,
     category TEXT NOT NULL CHECK (category IN ('aircraft', 'engine', 'prop', 'vehicle', 'property', 'equipment', 'other')),
     description TEXT,
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE INDEX IF NOT EXISTS idx_items_parent_id ON items(parent_id);
 CREATE INDEX IF NOT EXISTS idx_items_category ON items(category);
 CREATE INDEX IF NOT EXISTS idx_items_location_id ON items(location_id);
+CREATE INDEX IF NOT EXISTS idx_items_is_personal ON items(is_personal);
 
 -- Item metadata - flexible key/value attributes
 CREATE TABLE IF NOT EXISTS item_metadata (

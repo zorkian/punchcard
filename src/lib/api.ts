@@ -36,6 +36,7 @@ export async function createItem(item: {
   description?: string;
   parent_id?: string;
   location_id?: string;
+  is_personal?: boolean;
 }): Promise<Item> {
   const data = await fetchJSON<{ item: Item }>('/items', {
     method: 'POST',
@@ -50,6 +51,7 @@ export async function updateItem(
     name?: string;
     description?: string;
     location_id?: string | null;
+    is_personal?: boolean;
   }
 ): Promise<Item> {
   const data = await fetchJSON<{ item: Item }>(`/items/${id}`, {
@@ -77,6 +79,7 @@ export interface TaskWithStatus extends Task {
   due_date: string | null;
   due_usage: number | null;
   item_name?: string;
+  item_is_personal?: boolean;
 }
 
 export async function getAllTasks(options?: { locationId?: string }): Promise<TaskWithStatus[]> {

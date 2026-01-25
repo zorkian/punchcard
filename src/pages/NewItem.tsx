@@ -21,6 +21,7 @@ export function NewItem() {
   const [locationId, setLocationId] = useState<string>('');
   const [newLocationName, setNewLocationName] = useState('');
   const [showNewLocation, setShowNewLocation] = useState(false);
+  const [isPersonal, setIsPersonal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +55,7 @@ export function NewItem() {
         category,
         description: description.trim() || undefined,
         location_id: locationId || undefined,
+        is_personal: isPersonal || undefined,
       });
       navigate(`/items/${item.id}`);
     } catch (err) {
@@ -165,6 +167,17 @@ export function NewItem() {
               </button>
             </div>
           )}
+        </div>
+
+        <div className="form-group">
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={isPersonal}
+              onChange={(e) => setIsPersonal(e.target.checked)}
+            />
+            <span>Personal item (only visible to you)</span>
+          </label>
         </div>
 
         <div className="form-buttons">

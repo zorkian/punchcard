@@ -17,6 +17,7 @@ export interface Item {
   id: string;
   parent_id: string | null;
   location_id: string | null;
+  is_personal: boolean;
   name: string;
   category: ItemCategory;
   description: string | null;

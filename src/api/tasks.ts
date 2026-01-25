@@ -20,33 +20,54 @@ const tasks = new Hono<Env>();
 async function getItemLocationId(db: D1Database, itemId: string): Promise<string | null> {
   let currentId: string | null = itemId;
   while (currentId) {
-    const item = await db.prepare(
+    const result: { parent_id: string | null; location_id: string | null } | null = await db.prepare(
       'SELECT parent_id, location_id FROM items WHERE id = ?'
     )
       .bind(currentId)
-      .first<{ parent_id: string | null; location_id: string | null }>();
+      .first();
 
-    if (!item) return null;
-    if (item.location_id) return item.location_id;
-    currentId = item.parent_id;
+    if (!result) return null;
+    if (result.location_id) return result.location_id;
+    currentId = result.parent_id;
   }
   return null;
+}
+
+// Helper to check if user can access an item (handles personal items)
+async function canAccessItem(db: D1Database, itemId: string, userEmail: string): Promise<boolean> {
+  let currentId: string | null = itemId;
+  while (currentId) {
+    const result: { parent_id: string | null; is_personal: number; created_by: string } | null = await db.prepare(
+      'SELECT parent_id, is_personal, created_by FROM items WHERE id = ?'
+    )
+      .bind(currentId)
+      .first();
+
+    if (!result) return false;
+    if (result.is_personal && result.created_by !== userEmail) return false;
+    currentId = result.parent_id;
+  }
+  return true;
 }
 
 // GET /api/tasks - List all tasks across all items
 // Returns tasks with status, sorted by urgency (overdue first, then due_soon)
 // Optional: ?location_id= to filter by location
+// Filters out tasks from personal items not owned by current user
 tasks.get('/tasks', async (c) => {
   const locationFilter = c.req.query('location_id');
+  const userEmail = c.get('userEmail');
 
   // Get tasks, optionally filtered by location
+  // Also filter out personal items not owned by current user
   let tasksResult;
   if (locationFilter) {
-    // Get all top-level items at this location
+    // Get all top-level items at this location that user can access
     const itemsAtLocation = await c.env.DB.prepare(
-      'SELECT id FROM items WHERE location_id = ? AND parent_id IS NULL'
+      `SELECT id FROM items WHERE location_id = ? AND parent_id IS NULL
+       AND (is_personal = 0 OR created_by = ?)`
     )
-      .bind(locationFilter)
+      .bind(locationFilter, userEmail)
       .all<{ id: string }>();
 
     if (itemsAtLocation.results.length === 0) {
@@ -68,9 +89,32 @@ tasks.get('/tasks', async (c) => {
       .bind(...allItemIds)
       .all<Task>();
   } else {
+    // Get all accessible top-level items
+    const accessibleItems = await c.env.DB.prepare(
+      `SELECT id FROM items WHERE parent_id IS NULL
+       AND (is_personal = 0 OR created_by = ?)`
+    )
+      .bind(userEmail)
+      .all<{ id: string }>();
+
+    if (accessibleItems.results.length === 0) {
+      return c.json({ tasks: [] });
+    }
+
+    // Get all descendant items for these top-level items
+    const allItemIds: string[] = [];
+    for (const item of accessibleItems.results) {
+      allItemIds.push(item.id);
+      const descendants = await getDescendantIds(c.env.DB, item.id);
+      allItemIds.push(...descendants);
+    }
+
+    const placeholders = allItemIds.map(() => '?').join(', ');
     tasksResult = await c.env.DB.prepare(
-      'SELECT * FROM tasks ORDER BY created_at DESC'
-    ).all<Task>();
+      `SELECT * FROM tasks WHERE item_id IN (${placeholders}) ORDER BY created_at DESC`
+    )
+      .bind(...allItemIds)
+      .all<Task>();
   }
 
   // Get last completion and latest reading for each task to calculate status
@@ -93,12 +137,12 @@ tasks.get('/tasks', async (c) => {
         latestReading = reading?.value ?? null;
       }
 
-      // Get item name for context
+      // Get item name and personal status for context
       const item = await c.env.DB.prepare(
-        'SELECT name FROM items WHERE id = ?'
+        'SELECT name, is_personal FROM items WHERE id = ?'
       )
         .bind(task.item_id)
-        .first<{ name: string }>();
+        .first<{ name: string; is_personal: number }>();
 
       const status = calculateTaskStatus(task, lastCompletion, latestReading);
 
@@ -107,6 +151,7 @@ tasks.get('/tasks', async (c) => {
         ...status,
         last_completion: lastCompletion || null,
         item_name: item?.name || 'Unknown',
+        item_is_personal: Boolean(item?.is_personal),
       };
     })
   );

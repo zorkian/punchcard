@@ -48,6 +48,7 @@ export function ItemDetail() {
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editLocationId, setEditLocationId] = useState<string>('');
+  const [editIsPersonal, setEditIsPersonal] = useState(false);
   const [showNewLocation, setShowNewLocation] = useState(false);
   const [newLocationName, setNewLocationName] = useState('');
   const [saving, setSaving] = useState(false);
@@ -59,6 +60,7 @@ export function ItemDetail() {
     setEditName('');
     setEditDescription('');
     setEditLocationId('');
+    setEditIsPersonal(false);
     setShowNewLocation(false);
     setNewLocationName('');
   }, [id]);
@@ -73,6 +75,7 @@ export function ItemDetail() {
     setEditName(item.name);
     setEditDescription(item.description || '');
     setEditLocationId(item.location_id || '');
+    setEditIsPersonal(!!item.is_personal);
     setEditing(true);
   };
 
@@ -81,6 +84,7 @@ export function ItemDetail() {
     setEditName('');
     setEditDescription('');
     setEditLocationId('');
+    setEditIsPersonal(false);
     setShowNewLocation(false);
     setNewLocationName('');
   };
@@ -106,8 +110,11 @@ export function ItemDetail() {
       await updateItem(item.id, {
         name: editName.trim(),
         description: editDescription.trim() || undefined,
-        // Only update location for top-level items
-        ...(!item.parent_id && { location_id: editLocationId || null }),
+        // Only update location and is_personal for top-level items
+        ...(!item.parent_id && {
+          location_id: editLocationId || null,
+          is_personal: editIsPersonal,
+        }),
       });
       setEditing(false);
       refetchItem();
@@ -238,6 +245,16 @@ export function ItemDetail() {
                 )}
               </div>
             )}
+            {!item.parent_id && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={editIsPersonal}
+                  onChange={(e) => setEditIsPersonal(e.target.checked)}
+                />
+                <span>Personal item (only visible to you)</span>
+              </label>
+            )}
             <div className="edit-actions">
               <button
                 className="btn btn-primary btn-small"
@@ -266,6 +283,7 @@ export function ItemDetail() {
           <>
             <h1 className="item-title clickable" onClick={startEditing} title="Click to edit">
               {item.name}
+              {item.is_personal && <span className="personal-badge">Personal</span>}
             </h1>
             {item.description && (
               <p className="item-description clickable" onClick={startEditing} title="Click to edit">

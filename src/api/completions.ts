@@ -87,7 +87,7 @@ completions.post('/tasks/:taskId/completions', async (c) => {
       .bind(task.item_id, body.meter_type)
       .first<{ max_value: number | null }>();
 
-    if (currentMax?.max_value === null || body.meter_reading > currentMax.max_value) {
+    if (!currentMax || currentMax.max_value === null || body.meter_reading > currentMax.max_value) {
       const readingId = ulid();
       await c.env.DB.prepare(
         `INSERT INTO readings (id, item_id, meter_type, value, recorded_at, recorded_by, notes, created_at)
