@@ -229,54 +229,10 @@ export function ItemDetail() {
       </nav>
 
       <header className="item-header">
-        {!item.parent_id && (
-          <div className="item-thumbnail-section">
-            {item.thumbnail_r2_key ? (
-              <div className="item-thumbnail">
-                <img src={getItemThumbnailUrl(item.id, { w: 240, h: 240 })} alt="" />
-                <div className="thumbnail-actions">
-                  <label className="btn btn-small btn-secondary thumbnail-btn">
-                    {uploadingThumbnail ? '...' : 'Change'}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/gif,image/webp"
-                      onChange={handleThumbnailUpload}
-                      disabled={uploadingThumbnail}
-                      hidden
-                    />
-                  </label>
-                  <button
-                    className="btn btn-small btn-secondary thumbnail-btn"
-                    onClick={handleDeleteThumbnail}
-                    disabled={uploadingThumbnail}
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <label className="item-thumbnail-placeholder">
-                {uploadingThumbnail ? (
-                  <span>Uploading...</span>
-                ) : (
-                  <>
-                    <span className="thumbnail-icon">+</span>
-                    <span>Add Photo</span>
-                  </>
-                )}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/gif,image/webp"
-                  onChange={handleThumbnailUpload}
-                  disabled={uploadingThumbnail}
-                  hidden
-                />
-              </label>
-            )}
-          </div>
-        )}
-        <span className="item-category">{item.category}</span>
-        {isEditingItem ? (
+        <div className="item-header-content">
+          <div className="item-header-text">
+            <span className="item-category">{item.category}</span>
+            {isEditingItem ? (
           <div className="item-edit-form">
             <input
               type="text"
@@ -420,6 +376,54 @@ export function ItemDetail() {
             )}
           </>
         )}
+          </div>
+          {!item.parent_id && (
+            <div className="item-thumbnail-section">
+              {item.thumbnail_r2_key ? (
+                <div className="item-thumbnail">
+                  <img src={getItemThumbnailUrl(item.id, { w: 240, h: 240 })} alt="" />
+                  <div className="thumbnail-actions">
+                    <label className="btn btn-small btn-secondary thumbnail-btn">
+                      {uploadingThumbnail ? '...' : 'Change'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/gif,image/webp"
+                        onChange={handleThumbnailUpload}
+                        disabled={uploadingThumbnail}
+                        hidden
+                      />
+                    </label>
+                    <button
+                      className="btn btn-small btn-secondary thumbnail-btn"
+                      onClick={handleDeleteThumbnail}
+                      disabled={uploadingThumbnail}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <label className="item-thumbnail-placeholder">
+                  {uploadingThumbnail ? (
+                    <span>Uploading...</span>
+                  ) : (
+                    <>
+                      <span className="thumbnail-icon">+</span>
+                      <span>Add Photo</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
+                    onChange={handleThumbnailUpload}
+                    disabled={uploadingThumbnail}
+                    hidden
+                  />
+                </label>
+              )}
+            </div>
+          )}
+        </div>
       </header>
 
       <ReadingsSection

@@ -230,7 +230,7 @@ function ItemCard({ item }: { item: Item }) {
       <div className="item-card-content">
         {item.thumbnail_r2_key && (
           <div className="item-card-thumbnail">
-            <img src={getItemThumbnailUrl(item.id, { w: 96, h: 96 })} alt="" />
+            <img src={getItemThumbnailUrl(item.id, { w: 192, h: 192 })} alt="" />
           </div>
         )}
         <div className="item-card-body">
@@ -245,7 +245,6 @@ function ItemCard({ item }: { item: Item }) {
             )}
           </div>
           <h3>{item.name}</h3>
-          {item.description && <p className="item-description">{item.description}</p>}
           <div className="item-card-footer">
             {tasks && (
               <span className="task-count">

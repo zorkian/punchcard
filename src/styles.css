@@ -1348,8 +1348,8 @@ a:hover {
 
 .item-card-thumbnail {
   flex-shrink: 0;
-  width: 48px;
-  height: 48px;
+  width: 96px;
+  height: 96px;
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--color-surface-raised);
@@ -1367,8 +1367,19 @@ a:hover {
 }
 
 /* Thumbnails - Item detail */
+.item-header-content {
+  display: flex;
+  gap: 1.5rem;
+  justify-content: space-between;
+}
+
+.item-header-text {
+  flex: 1;
+  min-width: 0;
+}
+
 .item-thumbnail-section {
-  margin-bottom: 1rem;
+  flex-shrink: 0;
 }
 
 .item-thumbnail {
