@@ -116,6 +116,15 @@ h2 {
   background: var(--color-bg);
 }
 
+.btn-danger {
+  background: var(--color-danger);
+  color: white;
+}
+
+.btn-danger:hover {
+  background: #b91c1c;
+}
+
 .btn-small {
   padding: 0.375rem 0.75rem;
   font-size: 0.8125rem;
@@ -153,6 +162,59 @@ h2 {
 
 .status-never {
   background: var(--color-bg);
+  color: var(--color-text-muted);
+}
+
+/* Tasks due list */
+.tasks-due-section {
+  margin-bottom: 2rem;
+}
+
+.tasks-due-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.task-due-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.15s;
+}
+
+.task-due-row:hover {
+  background: var(--color-bg);
+}
+
+.task-due-info {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.task-due-name {
+  font-weight: 500;
+}
+
+.task-due-item {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.task-due-item::before {
+  content: '·';
+  margin-right: 0.75rem;
+}
+
+.task-due-date {
+  font-size: 0.875rem;
   color: var(--color-text-muted);
 }
 

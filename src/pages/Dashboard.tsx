@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom';
 import { useAsync } from '../lib/hooks';
-import { getItems, getItemTasks, type TaskWithStatus } from '../lib/api';
+import { getItems, getItemTasks, getAllTasks, type TaskWithStatus } from '../lib/api';
 import { StatusBadge } from '../components/StatusBadge';
 import type { Item } from '../lib/types';
 
 export function Dashboard() {
   const { data: items, status, error } = useAsync(getItems, []);
+  const { data: allTasks } = useAsync(getAllTasks, []);
 
   if (status === 'loading' || status === 'idle') {
     return <div className="loading">Loading...</div>;
@@ -27,15 +28,57 @@ export function Dashboard() {
     );
   }
 
+  // Filter tasks that need attention
+  const overdueTasks = allTasks?.filter((t) => t.status === 'overdue') ?? [];
+  const dueSoonTasks = allTasks?.filter((t) => t.status === 'due_soon') ?? [];
+  const hasTasksDue = overdueTasks.length > 0 || dueSoonTasks.length > 0;
+
   return (
     <div>
       <h1>Dashboard</h1>
-      <div className="items-grid">
-        {items.map((item) => (
-          <ItemCard key={item.id} item={item} />
-        ))}
-      </div>
+
+      {hasTasksDue && (
+        <section className="section tasks-due-section">
+          <h2>Tasks Needing Attention</h2>
+          <div className="tasks-due-list">
+            {overdueTasks.map((task) => (
+              <TaskDueRow key={task.id} task={task} />
+            ))}
+            {dueSoonTasks.map((task) => (
+              <TaskDueRow key={task.id} task={task} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="section">
+        <h2>Items</h2>
+        <div className="items-grid">
+          {items.map((item) => (
+            <ItemCard key={item.id} item={item} />
+          ))}
+        </div>
+      </section>
     </div>
+  );
+}
+
+function TaskDueRow({ task }: { task: TaskWithStatus }) {
+  const dueText = task.due_date
+    ? `Due ${new Date(task.due_date).toLocaleDateString()}`
+    : task.due_usage
+    ? `Due at ${task.due_usage} ${task.interval_usage_unit}`
+    : '';
+
+  return (
+    <Link to={`/items/${task.item_id}`} className="task-due-row">
+      <div className="task-due-info">
+        <StatusBadge status={task.status} />
+        <span className="task-due-name">{task.name}</span>
+        <span className="task-due-item">{task.item_name}</span>
+      </div>
+      <span className="task-due-date">{dueText}</span>
+    </Link>
   );
 }
 

@@ -62,12 +62,24 @@ export async function getItemChildren(id: string): Promise<Item[]> {
   return data.items;
 }
 
+export async function deleteItem(id: string): Promise<void> {
+  await fetchJSON<{ success: boolean }>(`/items/${id}`, {
+    method: 'DELETE',
+  });
+}
+
 // Tasks
 export interface TaskWithStatus extends Task {
   status: TaskStatus;
   last_completion: Completion | null;
   due_date: string | null;
   due_usage: number | null;
+  item_name?: string;
+}
+
+export async function getAllTasks(): Promise<TaskWithStatus[]> {
+  const data = await fetchJSON<{ tasks: TaskWithStatus[] }>('/tasks');
+  return data.tasks;
 }
 
 export async function getItemTasks(itemId: string, options?: { tree?: boolean }): Promise<TaskWithStatus[]> {
@@ -109,6 +121,12 @@ export async function updateTask(
     body: JSON.stringify(updates),
   });
   return data.task;
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  await fetchJSON<{ success: boolean }>(`/tasks/${id}`, {
+    method: 'DELETE',
+  });
 }
 
 // Completions

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAsync } from '../lib/hooks';
 import {
   getItem,
@@ -13,6 +13,8 @@ import {
   createTask,
   updateItem,
   updateTask,
+  deleteItem,
+  deleteTask,
   type TaskWithStatus,
 } from '../lib/api';
 import type { Completion, Reading, Item, ItemCategory, IntervalType } from '../lib/types';
@@ -20,6 +22,7 @@ import { StatusBadge } from '../components/StatusBadge';
 
 export function ItemDetail() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { data: item, status, error, refetch: refetchItem } = useAsync(() => getItem(id!), [id]);
   const {
     data: tasks,
@@ -42,6 +45,7 @@ export function ItemDetail() {
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const handleReadingAdded = () => {
     refetchReadings();
@@ -76,6 +80,25 @@ export function ItemDetail() {
       alert(err instanceof Error ? err.message : 'Failed to update item');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteItem = async () => {
+    if (!item) return;
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${item.name}"?\n\nThis will also delete all tasks, completions, and child items.`
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    try {
+      await deleteItem(item.id);
+      // Navigate to parent or dashboard
+      navigate(parent ? `/items/${parent.id}` : '/');
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to delete item');
+      setDeleting(false);
     }
   };
 
@@ -138,6 +161,13 @@ export function ItemDetail() {
                 disabled={saving}
               >
                 Cancel
+              </button>
+              <button
+                className="btn btn-small btn-danger"
+                onClick={handleDeleteItem}
+                disabled={saving || deleting}
+              >
+                {deleting ? 'Deleting...' : 'Delete'}
               </button>
             </div>
           </div>
@@ -661,6 +691,7 @@ function TaskRow({
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const [showSetLastDone, setShowSetLastDone] = useState(false);
   const [lastDoneDate, setLastDoneDate] = useState('');
@@ -693,6 +724,22 @@ function TaskRow({
       alert(err instanceof Error ? err.message : 'Failed to update task');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteTask = async () => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${task.name}"?\n\nThis will also delete all completion history.`
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    try {
+      await deleteTask(task.id);
+      onTaskUpdated();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to delete task');
+      setDeleting(false);
     }
   };
 
@@ -828,6 +875,11 @@ function TaskRow({
               Due: {new Date(task.due_date).toLocaleDateString()}
             </span>
           )}
+          {task.due_usage && task.interval_usage_unit && (
+            <span className="due-usage">
+              Due at {task.due_usage} {task.interval_usage_unit}
+            </span>
+          )}
         </div>
       </div>
 
@@ -837,6 +889,13 @@ function TaskRow({
           onClick={loadHistory}
         >
           {showHistory ? 'Hide History' : 'History'}
+        </button>
+        <button
+          className="btn btn-small btn-danger"
+          onClick={handleDeleteTask}
+          disabled={deleting}
+        >
+          {deleting ? 'Deleting...' : 'Delete'}
         </button>
         {!showForm ? (
           <button

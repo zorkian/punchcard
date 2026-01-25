@@ -16,6 +16,66 @@ type Env = {
 
 const tasks = new Hono<Env>();
 
+// GET /api/tasks - List all tasks across all items
+// Returns tasks with status, sorted by urgency (overdue first, then due_soon)
+tasks.get('/tasks', async (c) => {
+  const result = await c.env.DB.prepare(
+    'SELECT * FROM tasks ORDER BY created_at DESC'
+  ).all<Task>();
+
+  // Get last completion and latest reading for each task to calculate status
+  const tasksWithStatus = await Promise.all(
+    result.results.map(async (task) => {
+      const lastCompletion = await c.env.DB.prepare(
+        'SELECT * FROM completions WHERE task_id = ? ORDER BY completed_at DESC LIMIT 1'
+      )
+        .bind(task.id)
+        .first<Completion>();
+
+      // Get latest reading for the task's item if task has usage interval
+      let latestReading: number | null = null;
+      if (task.interval_usage_unit) {
+        const reading = await c.env.DB.prepare(
+          'SELECT value FROM readings WHERE item_id = ? AND meter_type = ? ORDER BY recorded_at DESC LIMIT 1'
+        )
+          .bind(task.item_id, task.interval_usage_unit)
+          .first<{ value: number }>();
+        latestReading = reading?.value ?? null;
+      }
+
+      // Get item name for context
+      const item = await c.env.DB.prepare(
+        'SELECT name FROM items WHERE id = ?'
+      )
+        .bind(task.item_id)
+        .first<{ name: string }>();
+
+      const status = calculateTaskStatus(task, lastCompletion, latestReading);
+
+      return {
+        ...task,
+        ...status,
+        last_completion: lastCompletion || null,
+        item_name: item?.name || 'Unknown',
+      };
+    })
+  );
+
+  // Sort by urgency: overdue first, then due_soon, then by due_date
+  const statusOrder = { overdue: 0, due_soon: 1, never_completed: 2, ok: 3 };
+  tasksWithStatus.sort((a, b) => {
+    const orderDiff = statusOrder[a.status] - statusOrder[b.status];
+    if (orderDiff !== 0) return orderDiff;
+    // Within same status, sort by due date (earlier first)
+    if (a.due_date && b.due_date) {
+      return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
+    }
+    return 0;
+  });
+
+  return c.json({ tasks: tasksWithStatus });
+});
+
 // Helper to get all descendant item IDs recursively
 async function getDescendantIds(db: D1Database, itemId: string): Promise<string[]> {
   const ids: string[] = [];
