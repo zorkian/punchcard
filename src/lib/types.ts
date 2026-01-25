@@ -22,6 +22,7 @@ export interface Item {
   category: ItemCategory;
   description: string | null;
   url: string | null;
+  thumbnail_r2_key: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;

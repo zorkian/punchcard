@@ -74,6 +74,35 @@ export async function deleteItem(id: string): Promise<void> {
   });
 }
 
+export async function uploadItemThumbnail(itemId: string, file: File): Promise<Item> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const res = await fetch(`${API_BASE}/items/${itemId}/thumbnail`, {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: res.statusText })) as { error?: string };
+    throw new Error(body.error || 'Upload failed');
+  }
+
+  const data = await res.json() as { item: Item };
+  return data.item;
+}
+
+export async function deleteItemThumbnail(itemId: string): Promise<Item> {
+  const data = await fetchJSON<{ item: Item }>(`/items/${itemId}/thumbnail`, {
+    method: 'DELETE',
+  });
+  return data.item;
+}
+
+export function getItemThumbnailUrl(itemId: string): string {
+  return `${API_BASE}/items/${itemId}/thumbnail`;
+}
+
 // Tasks
 export interface TaskWithStatus extends Task {
   status: TaskStatus;

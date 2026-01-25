@@ -17,6 +17,9 @@ import {
   updateTask,
   deleteItem,
   deleteTask,
+  uploadItemThumbnail,
+  deleteItemThumbnail,
+  getItemThumbnailUrl,
   type TaskWithStatus,
 } from '../lib/api';
 import type { Completion, Reading, Item, ItemCategory, IntervalType } from '../lib/types';
@@ -69,6 +72,7 @@ export function ItemDetail() {
   const [newLocationName, setNewLocationName] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [uploadingThumbnail, setUploadingThumbnail] = useState(false);
 
   // Reset state when navigating to a different item
   useEffect(() => {
@@ -164,6 +168,38 @@ export function ItemDetail() {
     }
   };
 
+  const handleThumbnailUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !item) return;
+
+    // Reset input so same file can be selected again
+    e.target.value = '';
+
+    setUploadingThumbnail(true);
+    try {
+      await uploadItemThumbnail(item.id, file);
+      refetchItem();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to upload thumbnail');
+    } finally {
+      setUploadingThumbnail(false);
+    }
+  };
+
+  const handleDeleteThumbnail = async () => {
+    if (!item) return;
+
+    setUploadingThumbnail(true);
+    try {
+      await deleteItemThumbnail(item.id);
+      refetchItem();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to remove thumbnail');
+    } finally {
+      setUploadingThumbnail(false);
+    }
+  };
+
   if (status === 'loading' || status === 'idle') {
     return <div className="loading">Loading...</div>;
   }
@@ -193,6 +229,52 @@ export function ItemDetail() {
       </nav>
 
       <header className="item-header">
+        {!item.parent_id && (
+          <div className="item-thumbnail-section">
+            {item.thumbnail_r2_key ? (
+              <div className="item-thumbnail">
+                <img src={getItemThumbnailUrl(item.id)} alt="" />
+                <div className="thumbnail-actions">
+                  <label className="btn btn-small btn-secondary thumbnail-btn">
+                    {uploadingThumbnail ? '...' : 'Change'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/gif,image/webp"
+                      onChange={handleThumbnailUpload}
+                      disabled={uploadingThumbnail}
+                      hidden
+                    />
+                  </label>
+                  <button
+                    className="btn btn-small btn-secondary thumbnail-btn"
+                    onClick={handleDeleteThumbnail}
+                    disabled={uploadingThumbnail}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <label className="item-thumbnail-placeholder">
+                {uploadingThumbnail ? (
+                  <span>Uploading...</span>
+                ) : (
+                  <>
+                    <span className="thumbnail-icon">+</span>
+                    <span>Add Photo</span>
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  onChange={handleThumbnailUpload}
+                  disabled={uploadingThumbnail}
+                  hidden
+                />
+              </label>
+            )}
+          </div>
+        )}
         <span className="item-category">{item.category}</span>
         {isEditingItem ? (
           <div className="item-edit-form">

@@ -917,6 +917,67 @@ export async function getItemInfo(
     .first<{ name: string; is_personal: number }>();
 }
 
+// ============ THUMBNAIL QUERIES ============
+
+/**
+ * Set or update an item's thumbnail.
+ * Returns the old R2 key (if any) so it can be deleted from storage.
+ */
+export async function setItemThumbnail(
+  db: D1Database,
+  itemId: string,
+  r2Key: string,
+  userEmail: string
+): Promise<{ oldKey: string | null } | null> {
+  // Verify item exists and is accessible
+  const existing = await db.prepare('SELECT thumbnail_r2_key FROM items WHERE id = ?')
+    .bind(itemId)
+    .first<{ thumbnail_r2_key: string | null }>();
+
+  if (!existing) return null;
+  if (!await canAccessItem(db, itemId, userEmail)) return null;
+
+  const oldKey = existing.thumbnail_r2_key;
+
+  await db.prepare(
+    'UPDATE items SET thumbnail_r2_key = ?, updated_at = ? WHERE id = ?'
+  )
+    .bind(r2Key, new Date().toISOString(), itemId)
+    .run();
+
+  return { oldKey };
+}
+
+/**
+ * Remove an item's thumbnail.
+ * Returns the R2 key so it can be deleted from storage.
+ */
+export async function deleteItemThumbnail(
+  db: D1Database,
+  itemId: string,
+  userEmail: string
+): Promise<{ oldKey: string | null } | null> {
+  // Verify item exists and is accessible
+  const existing = await db.prepare('SELECT thumbnail_r2_key FROM items WHERE id = ?')
+    .bind(itemId)
+    .first<{ thumbnail_r2_key: string | null }>();
+
+  if (!existing) return null;
+  if (!await canAccessItem(db, itemId, userEmail)) return null;
+
+  const oldKey = existing.thumbnail_r2_key;
+
+  if (oldKey) {
+    await db.prepare(
+      'UPDATE items SET thumbnail_r2_key = NULL, updated_at = ? WHERE id = ?'
+    )
+      .bind(new Date().toISOString(), itemId)
+      .run();
+  }
+
+  return { oldKey };
+}
+
 // ============ LOCATION QUERIES ============
 // Locations are shared resources - no authorization required
 

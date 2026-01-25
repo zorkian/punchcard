@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAsync } from '../lib/hooks';
-import { getItems, getItemTasks, getAllTasks, getLocations, type TaskWithStatus } from '../lib/api';
+import { getItems, getItemTasks, getAllTasks, getLocations, getItemThumbnailUrl, type TaskWithStatus } from '../lib/api';
 import { StatusBadge } from '../components/StatusBadge';
 import type { Item, Location } from '../lib/types';
 
@@ -227,24 +227,33 @@ function ItemCard({ item }: { item: Item }) {
 
   return (
     <Link to={`/items/${item.id}`} className="item-card">
-      <div className="item-card-header">
-        <span className="item-category">{item.category}</span>
-        {!!item.is_personal && <span className="personal-badge">Personal</span>}
-        {overdueCount > 0 && (
-          <StatusBadge status="overdue" />
+      <div className="item-card-content">
+        {item.thumbnail_r2_key && (
+          <div className="item-card-thumbnail">
+            <img src={getItemThumbnailUrl(item.id)} alt="" />
+          </div>
         )}
-        {overdueCount === 0 && dueSoonCount > 0 && (
-          <StatusBadge status="due_soon" />
-        )}
-      </div>
-      <h3>{item.name}</h3>
-      {item.description && <p className="item-description">{item.description}</p>}
-      <div className="item-card-footer">
-        {tasks && (
-          <span className="task-count">
-            {tasks.length} task{tasks.length !== 1 ? 's' : ''}
-          </span>
-        )}
+        <div className="item-card-body">
+          <div className="item-card-header">
+            <span className="item-category">{item.category}</span>
+            {!!item.is_personal && <span className="personal-badge">Personal</span>}
+            {overdueCount > 0 && (
+              <StatusBadge status="overdue" />
+            )}
+            {overdueCount === 0 && dueSoonCount > 0 && (
+              <StatusBadge status="due_soon" />
+            )}
+          </div>
+          <h3>{item.name}</h3>
+          {item.description && <p className="item-description">{item.description}</p>}
+          <div className="item-card-footer">
+            {tasks && (
+              <span className="task-count">
+                {tasks.length} task{tasks.length !== 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+        </div>
       </div>
     </Link>
   );

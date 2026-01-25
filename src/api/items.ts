@@ -200,4 +200,107 @@ items.post('/items/:id/children', async (c) => {
   return c.json({ item }, 201);
 });
 
+// POST /api/items/:id/thumbnail - Upload thumbnail
+items.post('/items/:id/thumbnail', async (c) => {
+  const id = c.req.param('id');
+  const userEmail = c.get('userEmail');
+
+  // Parse multipart form data
+  const formData = await c.req.formData();
+  const file = formData.get('file');
+
+  if (!file || !(file instanceof File)) {
+    return c.json({ error: 'No file provided' }, 400);
+  }
+
+  // Validate file type
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+  if (!allowedTypes.includes(file.type)) {
+    return c.json({ error: 'Invalid file type. Allowed: JPEG, PNG, GIF, WebP' }, 400);
+  }
+
+  // Validate file size (1MB limit)
+  const maxSize = 1024 * 1024; // 1MB
+  if (file.size > maxSize) {
+    return c.json({ error: 'File too large. Maximum size is 1MB' }, 400);
+  }
+
+  // Generate R2 key
+  const ext = file.name.split('.').pop() || 'jpg';
+  const r2Key = `thumbnails/${id}/thumbnail.${ext}`;
+
+  // Set thumbnail in database (returns old key if any)
+  const result = await db.setItemThumbnail(c.env.DB, id, r2Key, userEmail);
+
+  if (!result) {
+    return c.json({ error: 'Item not found' }, 404);
+  }
+
+  // Delete old thumbnail from R2 if replacing
+  if (result.oldKey) {
+    await c.env.FILES.delete(result.oldKey);
+  }
+
+  // Upload to R2
+  const arrayBuffer = await file.arrayBuffer();
+  await c.env.FILES.put(r2Key, arrayBuffer, {
+    httpMetadata: {
+      contentType: file.type,
+    },
+  });
+
+  // Return updated item
+  const item = await db.getItem(c.env.DB, id, userEmail);
+  return c.json({ item });
+});
+
+// DELETE /api/items/:id/thumbnail - Remove thumbnail
+items.delete('/items/:id/thumbnail', async (c) => {
+  const id = c.req.param('id');
+  const userEmail = c.get('userEmail');
+
+  const result = await db.deleteItemThumbnail(c.env.DB, id, userEmail);
+
+  if (!result) {
+    return c.json({ error: 'Item not found' }, 404);
+  }
+
+  // Delete from R2 if there was a thumbnail
+  if (result.oldKey) {
+    await c.env.FILES.delete(result.oldKey);
+  }
+
+  // Return updated item
+  const item = await db.getItem(c.env.DB, id, userEmail);
+  return c.json({ item });
+});
+
+// GET /api/items/:id/thumbnail - Serve thumbnail
+items.get('/items/:id/thumbnail', async (c) => {
+  const id = c.req.param('id');
+  const userEmail = c.get('userEmail');
+
+  const item = await db.getItem(c.env.DB, id, userEmail);
+
+  if (!item) {
+    return c.json({ error: 'Item not found' }, 404);
+  }
+
+  if (!item.thumbnail_r2_key) {
+    return c.json({ error: 'No thumbnail' }, 404);
+  }
+
+  const object = await c.env.FILES.get(item.thumbnail_r2_key);
+
+  if (!object) {
+    return c.json({ error: 'Thumbnail not found in storage' }, 404);
+  }
+
+  const headers = new Headers();
+  headers.set('Content-Type', object.httpMetadata?.contentType || 'image/jpeg');
+  headers.set('Cache-Control', 'public, max-age=3600');
+
+  return new Response(object.body, { headers });
+});
+
 export default items;
