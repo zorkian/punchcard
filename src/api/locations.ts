@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
-import { ulid } from 'ulid';
-import type { Location } from '../lib/types';
+import * as db from './db';
 
 type Env = {
   Bindings: {
@@ -17,10 +16,8 @@ const locations = new Hono<Env>();
 
 // GET /api/locations - List all locations
 locations.get('/locations', async (c) => {
-  const result = await c.env.DB.prepare(
-    'SELECT * FROM locations ORDER BY name ASC'
-  ).all<Location>();
-  return c.json({ locations: result.results });
+  const locationList = await db.listLocations(c.env.DB);
+  return c.json({ locations: locationList });
 });
 
 // POST /api/locations - Create new location
@@ -31,19 +28,7 @@ locations.post('/locations', async (c) => {
     return c.json({ error: 'name is required' }, 400);
   }
 
-  const id = ulid();
-  const now = new Date().toISOString();
-
-  await c.env.DB.prepare(
-    'INSERT INTO locations (id, name, created_at) VALUES (?, ?, ?)'
-  )
-    .bind(id, body.name.trim(), now)
-    .run();
-
-  const location = await c.env.DB.prepare('SELECT * FROM locations WHERE id = ?')
-    .bind(id)
-    .first<Location>();
-
+  const location = await db.createLocation(c.env.DB, body.name.trim());
   return c.json({ location }, 201);
 });
 

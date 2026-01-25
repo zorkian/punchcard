@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
-import { ulid } from 'ulid';
 import type { Reading } from '../lib/types';
-import { canAccessItem } from './auth';
+import * as db from './db';
 import { validateNotes, validateMeterType } from './validation';
 
 type Env = {
@@ -24,66 +23,19 @@ readings.get('/items/:itemId/readings', async (c) => {
   const userEmail = c.get('userEmail');
   const history = c.req.query('history') === 'true';
 
-  // Verify item exists
-  const item = await c.env.DB.prepare('SELECT id FROM items WHERE id = ?')
-    .bind(itemId)
-    .first();
+  const readingList = await db.listReadings(c.env.DB, itemId, userEmail, { history });
 
-  if (!item) {
+  if (readingList === null) {
     return c.json({ error: 'Item not found' }, 404);
   }
 
-  // Check access for personal items
-  if (!await canAccessItem(c.env.DB, itemId, userEmail)) {
-    return c.json({ error: 'Item not found' }, 404);
-  }
-
-  if (history) {
-    // Return all readings
-    const result = await c.env.DB.prepare(
-      'SELECT * FROM readings WHERE item_id = ? ORDER BY recorded_at DESC'
-    )
-      .bind(itemId)
-      .all<Reading>();
-    return c.json({ readings: result.results });
-  }
-
-  // Return only latest reading per meter type
-  const result = await c.env.DB.prepare(`
-    SELECT r.* FROM readings r
-    INNER JOIN (
-      SELECT meter_type, MAX(recorded_at) as max_recorded
-      FROM readings
-      WHERE item_id = ?
-      GROUP BY meter_type
-    ) latest ON r.meter_type = latest.meter_type AND r.recorded_at = latest.max_recorded
-    WHERE r.item_id = ?
-    ORDER BY r.meter_type
-  `)
-    .bind(itemId, itemId)
-    .all<Reading>();
-
-  return c.json({ readings: result.results });
+  return c.json({ readings: readingList });
 });
 
 // POST /api/items/:itemId/readings - Add a new reading
 readings.post('/items/:itemId/readings', async (c) => {
   const itemId = c.req.param('itemId');
-
-  // Verify item exists
-  const item = await c.env.DB.prepare('SELECT id FROM items WHERE id = ?')
-    .bind(itemId)
-    .first();
-
-  if (!item) {
-    return c.json({ error: 'Item not found' }, 404);
-  }
-
-  // Check access for personal items
   const userEmail = c.get('userEmail');
-  if (!await canAccessItem(c.env.DB, itemId, userEmail)) {
-    return c.json({ error: 'Item not found' }, 404);
-  }
 
   const body = await c.req.json<{
     meter_type: string;
@@ -106,49 +58,23 @@ readings.post('/items/:itemId/readings', async (c) => {
     return c.json({ error: notesError.message }, 400);
   }
 
-  // Check min allowed value - can't go below the max completion reading
-  // (completions are permanent records, but manual readings can be corrected)
-  const maxCompletion = await c.env.DB.prepare(`
-    SELECT MAX(c.meter_reading) as max_reading
-    FROM completions c
-    JOIN tasks t ON c.task_id = t.id
-    WHERE t.item_id = ? AND c.meter_type = ?
-  `)
-    .bind(itemId, body.meter_type)
-    .first<{ max_reading: number | null }>();
+  const result = await db.createReading(c.env.DB, itemId, {
+    meter_type: body.meter_type,
+    value: body.value,
+    recorded_at: body.recorded_at,
+    notes: body.notes,
+  }, userEmail);
 
-  const minAllowed = maxCompletion?.max_reading ?? 0;
-
-  if (body.value < minAllowed) {
-    return c.json({
-      error: `Reading cannot be less than ${minAllowed} (recorded on a task completion)`,
-    }, 400);
+  if (result === null) {
+    return c.json({ error: 'Item not found' }, 404);
   }
 
-  const id = ulid();
-  const now = new Date().toISOString();
+  // Check if result is an error object
+  if ('error' in result) {
+    return c.json({ error: result.error }, 400);
+  }
 
-  await c.env.DB.prepare(
-    `INSERT INTO readings (id, item_id, meter_type, value, recorded_at, recorded_by, notes, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  )
-    .bind(
-      id,
-      itemId,
-      body.meter_type,
-      body.value,
-      now, // Always use current time
-      userEmail,
-      body.notes || null,
-      now
-    )
-    .run();
-
-  const reading = await c.env.DB.prepare('SELECT * FROM readings WHERE id = ?')
-    .bind(id)
-    .first<Reading>();
-
-  return c.json({ reading }, 201);
+  return c.json({ reading: result }, 201);
 });
 
 export default readings;

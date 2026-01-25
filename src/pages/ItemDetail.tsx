@@ -22,6 +22,18 @@ import {
 import type { Completion, Reading, Item, ItemCategory, IntervalType } from '../lib/types';
 import { StatusBadge } from '../components/StatusBadge';
 
+// Single source of truth for which form is open
+type OpenForm =
+  | null
+  | { type: 'item-edit' }
+  | { type: 'reading-new' }
+  | { type: 'reading-edit'; meterType: string }
+  | { type: 'child-add' }
+  | { type: 'task-add' }
+  | { type: 'task-edit'; taskId: string }
+  | { type: 'task-complete'; taskId: string }
+  | { type: 'task-set-last-done'; taskId: string };
+
 export function ItemDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -44,7 +56,10 @@ export function ItemDetail() {
   );
   const { data: locations, refetch: refetchLocations } = useAsync(getLocations, []);
 
-  const [editing, setEditing] = useState(false);
+  // Single state for which form is open
+  const [openForm, setOpenForm] = useState<OpenForm>(null);
+
+  // Item edit form state
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editLocationId, setEditLocationId] = useState<string>('');
@@ -54,13 +69,9 @@ export function ItemDetail() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Used to close all forms when a new one opens
-  const [formCloseKey, setFormCloseKey] = useState(0);
-  const closeAllForms = () => setFormCloseKey((k) => k + 1);
-
-  // Reset editing state when navigating to a different item
+  // Reset state when navigating to a different item
   useEffect(() => {
-    setEditing(false);
+    setOpenForm(null);
     setEditName('');
     setEditDescription('');
     setEditLocationId('');
@@ -76,16 +87,15 @@ export function ItemDetail() {
 
   const startEditing = () => {
     if (!item) return;
-    closeAllForms();
     setEditName(item.name);
     setEditDescription(item.description || '');
     setEditLocationId(item.location_id || '');
     setEditIsPersonal(!!item.is_personal);
-    setEditing(true);
+    setOpenForm({ type: 'item-edit' });
   };
 
   const cancelEditing = () => {
-    setEditing(false);
+    setOpenForm(null);
     setEditName('');
     setEditDescription('');
     setEditLocationId('');
@@ -121,7 +131,7 @@ export function ItemDetail() {
           is_personal: editIsPersonal,
         }),
       });
-      setEditing(false);
+      setOpenForm(null);
       refetchItem();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to update item');
@@ -141,9 +151,7 @@ export function ItemDetail() {
     setDeleting(true);
     try {
       await deleteItem(item.id);
-      // Reset editing state before navigation
-      setEditing(false);
-      // Navigate to parent or dashboard
+      setOpenForm(null);
       navigate(parent ? `/items/${parent.id}` : '/');
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to delete item');
@@ -163,6 +171,8 @@ export function ItemDetail() {
     return <div className="error">Item not found</div>;
   }
 
+  const isEditingItem = openForm?.type === 'item-edit';
+
   return (
     <div>
       <nav className="breadcrumb">
@@ -179,7 +189,7 @@ export function ItemDetail() {
 
       <header className="item-header">
         <span className="item-category">{item.category}</span>
-        {editing ? (
+        {isEditingItem ? (
           <div className="item-edit-form">
             <input
               type="text"
@@ -315,16 +325,16 @@ export function ItemDetail() {
         itemId={id!}
         readings={readings}
         onReadingAdded={handleReadingAdded}
-        formCloseKey={formCloseKey}
-        onFormOpen={closeAllForms}
+        openForm={openForm}
+        setOpenForm={setOpenForm}
       />
 
       <ChildrenSection
         parentId={id!}
         children={children}
         onChildAdded={refetchChildren}
-        formCloseKey={formCloseKey}
-        onFormOpen={closeAllForms}
+        openForm={openForm}
+        setOpenForm={setOpenForm}
       />
 
       <TasksSection
@@ -333,8 +343,8 @@ export function ItemDetail() {
         readings={readings}
         onTaskAdded={refetchTasks}
         onComplete={() => { refetchTasks(); refetchReadings(); }}
-        formCloseKey={formCloseKey}
-        onFormOpen={closeAllForms}
+        openForm={openForm}
+        setOpenForm={setOpenForm}
       />
     </div>
   );
@@ -344,28 +354,29 @@ function ReadingsSection({
   itemId,
   readings,
   onReadingAdded,
-  formCloseKey,
-  onFormOpen,
+  openForm,
+  setOpenForm,
 }: {
   itemId: string;
   readings: Reading[] | null;
   onReadingAdded: () => void;
-  formCloseKey: number;
-  onFormOpen: () => void;
+  openForm: OpenForm;
+  setOpenForm: (form: OpenForm) => void;
 }) {
-  const [editingType, setEditingType] = useState<string | null>(null);
-  const [showNewForm, setShowNewForm] = useState(false);
-  const [newMeterType, setNewMeterType] = useState('');
   const [value, setValue] = useState('');
+  const [newMeterType, setNewMeterType] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Close forms when another form opens elsewhere
+  const isNewForm = openForm?.type === 'reading-new';
+  const editingType = openForm?.type === 'reading-edit' ? openForm.meterType : null;
+
+  // Reset local state when form closes
   useEffect(() => {
-    setEditingType(null);
-    setShowNewForm(false);
-    setValue('');
-    setNewMeterType('');
-  }, [formCloseKey]);
+    if (!isNewForm && !editingType) {
+      setValue('');
+      setNewMeterType('');
+    }
+  }, [isNewForm, editingType]);
 
   const handleSubmit = async (e: React.FormEvent, meterType: string) => {
     e.preventDefault();
@@ -378,9 +389,8 @@ function ReadingsSection({
         value: parseFloat(value),
       });
       setValue('');
-      setEditingType(null);
-      setShowNewForm(false);
       setNewMeterType('');
+      setOpenForm(null);
       onReadingAdded();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to save reading');
@@ -390,15 +400,12 @@ function ReadingsSection({
   };
 
   const startEditing = (type: string, currentValue: number) => {
-    onFormOpen();
-    setEditingType(type);
     setValue(currentValue.toString());
-    setShowNewForm(false);
+    setOpenForm({ type: 'reading-edit', meterType: type });
   };
 
   const cancelEditing = () => {
-    setEditingType(null);
-    setShowNewForm(false);
+    setOpenForm(null);
     setValue('');
     setNewMeterType('');
   };
@@ -407,15 +414,15 @@ function ReadingsSection({
     <section className="section readings-section">
       <div className="section-header">
         <h2>Current Readings</h2>
-        {!showNewForm && !editingType && (
+        {!isNewForm && !editingType && (
           <button
             className="btn btn-small"
-            onClick={() => { onFormOpen(); setShowNewForm(true); }}
+            onClick={() => setOpenForm({ type: 'reading-new' })}
           >
             + New Reading
           </button>
         )}
-        {(showNewForm || editingType) && (
+        {(isNewForm || editingType) && (
           <button className="btn btn-small" onClick={cancelEditing}>
             Cancel
           </button>
@@ -461,10 +468,10 @@ function ReadingsSection({
           ))}
         </div>
       ) : (
-        !showNewForm && <p className="empty-text">No readings recorded yet.</p>
+        !isNewForm && <p className="empty-text">No readings recorded yet.</p>
       )}
 
-      {showNewForm && (
+      {isNewForm && (
         <form className="reading-form" onSubmit={(e) => handleSubmit(e, newMeterType)}>
           <div className="form-row">
             <input
@@ -501,28 +508,30 @@ function ChildrenSection({
   parentId,
   children,
   onChildAdded,
-  formCloseKey,
-  onFormOpen,
+  openForm,
+  setOpenForm,
 }: {
   parentId: string;
   children: Item[] | null;
   onChildAdded: () => void;
-  formCloseKey: number;
-  onFormOpen: () => void;
+  openForm: OpenForm;
+  setOpenForm: (form: OpenForm) => void;
 }) {
-  const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<ItemCategory>('equipment');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Close form when another form opens elsewhere
+  const showForm = openForm?.type === 'child-add';
+
+  // Reset local state when form closes
   useEffect(() => {
-    setShowForm(false);
-    setName('');
-    setCategory('equipment');
-    setDescription('');
-  }, [formCloseKey]);
+    if (!showForm) {
+      setName('');
+      setCategory('equipment');
+      setDescription('');
+    }
+  }, [showForm]);
 
   const categories: ItemCategory[] = [
     'engine',
@@ -546,7 +555,7 @@ function ChildrenSection({
       setName('');
       setCategory('equipment');
       setDescription('');
-      setShowForm(false);
+      setOpenForm(null);
       onChildAdded();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to add component');
@@ -561,10 +570,7 @@ function ChildrenSection({
         <h2>Components</h2>
         <button
           className="btn btn-small"
-          onClick={() => {
-            if (!showForm) onFormOpen();
-            setShowForm(!showForm);
-          }}
+          onClick={() => setOpenForm(showForm ? null : { type: 'child-add' })}
         >
           {showForm ? 'Cancel' : 'Add Component'}
         </button>
@@ -578,6 +584,7 @@ function ChildrenSection({
               placeholder="Component name (e.g., IO-540 Engine)"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              autoFocus
               required
             />
           </div>
@@ -647,18 +654,17 @@ function TasksSection({
   readings,
   onTaskAdded,
   onComplete,
-  formCloseKey,
-  onFormOpen,
+  openForm,
+  setOpenForm,
 }: {
   itemId: string;
   tasks: TaskWithStatus[] | null;
   readings: Reading[] | null;
   onTaskAdded: () => void;
   onComplete: () => void;
-  formCloseKey: number;
-  onFormOpen: () => void;
+  openForm: OpenForm;
+  setOpenForm: (form: OpenForm) => void;
 }) {
-  const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [intervalType, setIntervalType] = useState<IntervalType>('calendar');
@@ -669,18 +675,21 @@ function TasksSection({
   const [dueDate, setDueDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Close form when another form opens elsewhere
+  const showForm = openForm?.type === 'task-add';
+
+  // Reset local state when form closes
   useEffect(() => {
-    setShowForm(false);
-    setName('');
-    setDescription('');
-    setIntervalType('calendar');
-    setIntervalMonths('12');
-    setIntervalDays('');
-    setIntervalUsageValue('');
-    setIntervalUsageUnit('hours');
-    setDueDate('');
-  }, [formCloseKey]);
+    if (!showForm) {
+      setName('');
+      setDescription('');
+      setIntervalType('calendar');
+      setIntervalMonths('12');
+      setIntervalDays('');
+      setIntervalUsageValue('');
+      setIntervalUsageUnit('hours');
+      setDueDate('');
+    }
+  }, [showForm]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -706,7 +715,7 @@ function TasksSection({
       setIntervalUsageValue('');
       setIntervalUsageUnit('hours');
       setDueDate('');
-      setShowForm(false);
+      setOpenForm(null);
       onTaskAdded();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to add task');
@@ -725,10 +734,7 @@ function TasksSection({
         <h2>Maintenance Tasks</h2>
         <button
           className="btn btn-small"
-          onClick={() => {
-            if (!showForm) onFormOpen();
-            setShowForm(!showForm);
-          }}
+          onClick={() => setOpenForm(showForm ? null : { type: 'task-add' })}
         >
           {showForm ? 'Cancel' : 'Add Task'}
         </button>
@@ -742,6 +748,7 @@ function TasksSection({
               placeholder="Task name (e.g., Oil Change)"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              autoFocus
               required
             />
           </div>
@@ -843,7 +850,15 @@ function TasksSection({
       {tasks && tasks.length > 0 ? (
         <div className="tasks-list">
           {tasks.map((task) => (
-            <TaskRow key={task.id} task={task} readings={readings} onComplete={onComplete} onTaskUpdated={onTaskAdded} formCloseKey={formCloseKey} onFormOpen={onFormOpen} />
+            <TaskRow
+              key={task.id}
+              task={task}
+              readings={readings}
+              onComplete={onComplete}
+              onTaskUpdated={onTaskAdded}
+              openForm={openForm}
+              setOpenForm={setOpenForm}
+            />
           ))}
         </div>
       ) : (
@@ -858,63 +873,76 @@ function TaskRow({
   readings,
   onComplete,
   onTaskUpdated,
-  formCloseKey,
-  onFormOpen,
+  openForm,
+  setOpenForm,
 }: {
   task: TaskWithStatus;
   readings: Reading[] | null;
   onComplete: () => void;
   onTaskUpdated: () => void;
-  formCloseKey: number;
-  onFormOpen: () => void;
+  openForm: OpenForm;
+  setOpenForm: (form: OpenForm) => void;
 }) {
   // Get current reading for this task's usage unit
   const currentReading = task.interval_usage_unit
     ? readings?.find((r) => r.meter_type === task.interval_usage_unit)?.value
     : undefined;
 
-  const [showForm, setShowForm] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [completions, setCompletions] = useState<Completion[] | null>(null);
+
+  // Completion form state
   const [completedDate, setCompletedDate] = useState('');
   const [notes, setNotes] = useState('');
   const [meterReading, setMeterReading] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const [editing, setEditing] = useState(false);
+  // Edit form state
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const [showSetLastDone, setShowSetLastDone] = useState(false);
+  // Set last done form state
   const [lastDoneDate, setLastDoneDate] = useState('');
   const [lastDoneMeterReading, setLastDoneMeterReading] = useState('');
 
-  // Close forms when another form opens elsewhere
+  // Derive form visibility from openForm state
+  const isEditing = openForm?.type === 'task-edit' && openForm.taskId === task.id;
+  const showCompletionForm = openForm?.type === 'task-complete' && openForm.taskId === task.id;
+  const showSetLastDone = openForm?.type === 'task-set-last-done' && openForm.taskId === task.id;
+
+  // Reset local state when forms close
   useEffect(() => {
-    setShowForm(false);
-    setShowHistory(false);
-    setEditing(false);
-    setShowSetLastDone(false);
-    setCompletedDate('');
-    setNotes('');
-    setMeterReading('');
-    setEditName('');
-    setEditDescription('');
-    setLastDoneDate('');
-    setLastDoneMeterReading('');
-  }, [formCloseKey]);
+    if (!isEditing) {
+      setEditName('');
+      setEditDescription('');
+    }
+  }, [isEditing]);
+
+  useEffect(() => {
+    if (!showCompletionForm) {
+      setCompletedDate('');
+      setNotes('');
+      setMeterReading('');
+    }
+  }, [showCompletionForm]);
+
+  useEffect(() => {
+    if (!showSetLastDone) {
+      setLastDoneDate('');
+      setLastDoneMeterReading('');
+    }
+  }, [showSetLastDone]);
 
   const startEditing = () => {
-    onFormOpen();
     setEditName(task.name);
     setEditDescription(task.description || '');
-    setEditing(true);
+    setOpenForm({ type: 'task-edit', taskId: task.id });
   };
 
   const cancelEditing = () => {
-    setEditing(false);
+    setOpenForm(null);
     setEditName('');
     setEditDescription('');
   };
@@ -928,7 +956,7 @@ function TaskRow({
         name: editName.trim(),
         description: editDescription.trim() || undefined,
       });
-      setEditing(false);
+      setOpenForm(null);
       onTaskUpdated();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to update task');
@@ -961,6 +989,14 @@ function TaskRow({
     setShowHistory(!showHistory);
   };
 
+  const openCompletionForm = () => {
+    setCompletedDate(new Date().toISOString().split('T')[0]);
+    if (currentReading !== undefined) {
+      setMeterReading(currentReading.toString());
+    }
+    setOpenForm({ type: 'task-complete', taskId: task.id });
+  };
+
   const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
@@ -977,7 +1013,7 @@ function TaskRow({
         meter_reading: meterReading ? parseFloat(meterReading) : undefined,
         meter_type: task.interval_usage_unit || undefined,
       });
-      setShowForm(false);
+      setOpenForm(null);
       setCompletedDate('');
       setNotes('');
       setMeterReading('');
@@ -1004,7 +1040,7 @@ function TaskRow({
         meter_reading: lastDoneMeterReading ? parseFloat(lastDoneMeterReading) : undefined,
         meter_type: task.interval_usage_unit || undefined,
       });
-      setShowSetLastDone(false);
+      setOpenForm(null);
       setLastDoneDate('');
       setLastDoneMeterReading('');
       setCompletions(null);
@@ -1019,7 +1055,7 @@ function TaskRow({
   return (
     <div className="task-row">
       <div className="task-info">
-        {editing ? (
+        {isEditing ? (
           <div className="task-edit-form">
             <input
               type="text"
@@ -1090,7 +1126,7 @@ function TaskRow({
           ) : (
             <span
               className="never-done clickable"
-              onClick={() => { onFormOpen(); setShowSetLastDone(true); }}
+              onClick={() => setOpenForm({ type: 'task-set-last-done', taskId: task.id })}
               title="Click to set initial completion date"
             >
               Never done
@@ -1116,24 +1152,17 @@ function TaskRow({
         >
           {showHistory ? 'Hide History' : 'History'}
         </button>
-        {!showForm && !(task.interval_type === 'once' && task.last_completion) && (
+        {!showCompletionForm && !(task.interval_type === 'once' && task.last_completion) && (
           <button
             className="btn btn-small btn-primary"
-            onClick={() => {
-              onFormOpen();
-              setShowForm(true);
-              setCompletedDate(new Date().toISOString().split('T')[0]);
-              if (currentReading !== undefined) {
-                setMeterReading(currentReading.toString());
-              }
-            }}
+            onClick={openCompletionForm}
           >
             {task.interval_type === 'once' ? 'Mark Complete' : 'Log Completion'}
           </button>
         )}
       </div>
 
-      {showForm && (
+      {showCompletionForm && (
         <form className="completion-form" onSubmit={handleComplete}>
           <div className="completion-form-row">
             <div className="completion-date-field">
@@ -1142,6 +1171,7 @@ function TaskRow({
                 type="date"
                 value={completedDate}
                 onChange={(e) => setCompletedDate(e.target.value)}
+                autoFocus
                 required
               />
             </div>
@@ -1167,7 +1197,7 @@ function TaskRow({
             <button
               type="button"
               className="btn btn-small btn-secondary"
-              onClick={() => setShowForm(false)}
+              onClick={() => setOpenForm(null)}
             >
               Cancel
             </button>
@@ -1207,11 +1237,7 @@ function TaskRow({
             <button
               type="button"
               className="btn btn-small btn-secondary"
-              onClick={() => {
-                setShowSetLastDone(false);
-                setLastDoneDate('');
-                setLastDoneMeterReading('');
-              }}
+              onClick={() => setOpenForm(null)}
             >
               Cancel
             </button>
