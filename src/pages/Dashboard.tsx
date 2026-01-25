@@ -137,7 +137,7 @@ function TaskDueRow({ task }: { task: TaskWithStatus }) {
         <StatusBadge status={task.status} />
         <span className="task-due-name">{task.name}</span>
         <span className="task-due-item">
-          {task.item_is_personal && <span className="personal-icon">🔒</span>}
+          {!!task.item_is_personal && <span className="personal-icon">🔒</span>}
           {task.item_name}
         </span>
       </div>
@@ -157,7 +157,7 @@ function ItemCard({ item }: { item: Item }) {
     <Link to={`/items/${item.id}`} className="item-card">
       <div className="item-card-header">
         <span className="item-category">{item.category}</span>
-        {item.is_personal && <span className="personal-badge">Personal</span>}
+        {!!item.is_personal && <span className="personal-badge">Personal</span>}
         {overdueCount > 0 && (
           <StatusBadge status="overdue" />
         )}
