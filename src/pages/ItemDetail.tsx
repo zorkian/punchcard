@@ -623,6 +623,7 @@ function TasksSection({
   const [intervalDays, setIntervalDays] = useState('');
   const [intervalUsageValue, setIntervalUsageValue] = useState('');
   const [intervalUsageUnit, setIntervalUsageUnit] = useState('hours');
+  const [dueDate, setDueDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -639,6 +640,7 @@ function TasksSection({
         interval_days: intervalDays ? parseInt(intervalDays) : undefined,
         interval_usage_value: intervalUsageValue ? parseFloat(intervalUsageValue) : undefined,
         interval_usage_unit: intervalUsageValue ? intervalUsageUnit : undefined,
+        due_date: dueDate || undefined,
       });
       setName('');
       setDescription('');
@@ -647,6 +649,7 @@ function TasksSection({
       setIntervalDays('');
       setIntervalUsageValue('');
       setIntervalUsageUnit('hours');
+      setDueDate('');
       setShowForm(false);
       onTaskAdded();
     } catch (err) {
@@ -705,6 +708,17 @@ function TasksSection({
               <option value="days_or_usage">Days or Usage</option>
             </select>
           </div>
+
+          {intervalType === 'once' && (
+            <div className="form-group">
+              <label>Due Date (optional)</label>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+            </div>
+          )}
 
           {showCalendarFields && (
             <div className="form-group">
@@ -990,8 +1004,10 @@ function TaskRow({
           <span className="interval">{formatInterval(task)}</span>
           {task.last_completion ? (
             <span className="last-done">
-              Last: {new Date(task.last_completion.completed_at).toLocaleDateString()}
+              {task.interval_type === 'once' ? 'Completed' : 'Last'}: {new Date(task.last_completion.completed_at).toLocaleDateString()}
             </span>
+          ) : task.interval_type === 'once' ? (
+            <span className="never-done">Not completed</span>
           ) : (
             <span
               className="never-done clickable"
@@ -1021,7 +1037,7 @@ function TaskRow({
         >
           {showHistory ? 'Hide History' : 'History'}
         </button>
-        {!showForm ? (
+        {!showForm && !(task.interval_type === 'once' && task.last_completion) && (
           <button
             className="btn btn-small btn-primary"
             onClick={() => {
@@ -1032,9 +1048,9 @@ function TaskRow({
               }
             }}
           >
-            Log Completion
+            {task.interval_type === 'once' ? 'Mark Complete' : 'Log Completion'}
           </button>
-        ) : null}
+        )}
       </div>
 
       {showForm && (

@@ -277,6 +277,7 @@ tasks.post('/items/:itemId/tasks', async (c) => {
     interval_days?: number;
     interval_usage_value?: number;
     interval_usage_unit?: string;
+    due_date?: string;
   }>();
 
   if (!body.name || !body.interval_type) {
@@ -288,8 +289,8 @@ tasks.post('/items/:itemId/tasks', async (c) => {
   const userEmail = c.get('userEmail');
 
   await c.env.DB.prepare(
-    `INSERT INTO tasks (id, item_id, name, description, interval_type, interval_months, interval_days, interval_usage_value, interval_usage_unit, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO tasks (id, item_id, name, description, interval_type, interval_months, interval_days, interval_usage_value, interval_usage_unit, due_date, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -301,6 +302,7 @@ tasks.post('/items/:itemId/tasks', async (c) => {
       body.interval_days || null,
       body.interval_usage_value || null,
       body.interval_usage_unit || null,
+      body.due_date || null,
       userEmail,
       now,
       now
@@ -365,6 +367,7 @@ tasks.patch('/tasks/:id', async (c) => {
     interval_days?: number | null;
     interval_usage_value?: number | null;
     interval_usage_unit?: string | null;
+    due_date?: string | null;
   }>();
 
   const existing = await c.env.DB.prepare('SELECT * FROM tasks WHERE id = ?')
@@ -405,6 +408,10 @@ tasks.patch('/tasks/:id', async (c) => {
   if (body.interval_usage_unit !== undefined) {
     updates.push('interval_usage_unit = ?');
     values.push(body.interval_usage_unit);
+  }
+  if (body.due_date !== undefined) {
+    updates.push('due_date = ?');
+    values.push(body.due_date);
   }
 
   if (updates.length === 0) {

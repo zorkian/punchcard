@@ -106,6 +106,7 @@ export async function createTask(
     interval_days?: number;
     interval_usage_value?: number;
     interval_usage_unit?: string;
+    due_date?: string;
   }
 ): Promise<Task> {
   const data = await fetchJSON<{ task: Task }>(`/items/${itemId}/tasks`, {

@@ -19,11 +19,24 @@ export function calculateTaskStatus(
 ): StatusResult {
   // One-time tasks
   if (task.interval_type === 'once') {
-    return {
-      status: lastCompletion ? 'ok' : 'never_completed',
-      due_date: null,
-      due_usage: null,
-    };
+    if (lastCompletion) {
+      return { status: 'ok', due_date: null, due_usage: null };
+    }
+    // Check if there's a due date set
+    if (task.due_date) {
+      const now = new Date();
+      const dueDate = new Date(task.due_date);
+      const dueSoonDate = new Date(dueDate);
+      dueSoonDate.setDate(dueSoonDate.getDate() - DUE_SOON_DAYS);
+
+      if (now > dueDate) {
+        return { status: 'overdue', due_date: task.due_date, due_usage: null };
+      } else if (now >= dueSoonDate) {
+        return { status: 'due_soon', due_date: task.due_date, due_usage: null };
+      }
+      return { status: 'ok', due_date: task.due_date, due_usage: null };
+    }
+    return { status: 'never_completed', due_date: null, due_usage: null };
   }
 
   // Never completed recurring tasks
