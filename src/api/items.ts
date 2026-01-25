@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { ulid } from 'ulid';
 import type { Item, ItemCategory } from '../lib/types';
+import { canAccessItem } from './auth';
+import { isValidCategory, validateName, validateDescription } from './validation';
 
 type Env = {
   Bindings: {
@@ -50,6 +52,20 @@ items.post('/items', async (c) => {
     return c.json({ error: 'name and category are required' }, 400);
   }
 
+  if (!isValidCategory(body.category)) {
+    return c.json({ error: 'Invalid category' }, 400);
+  }
+
+  const nameError = validateName(body.name);
+  if (nameError) {
+    return c.json({ error: nameError.message }, 400);
+  }
+
+  const descError = validateDescription(body.description);
+  if (descError) {
+    return c.json({ error: descError.message }, 400);
+  }
+
   const id = ulid();
   const now = new Date().toISOString();
   const userEmail = c.get('userEmail');
@@ -82,24 +98,6 @@ items.post('/items', async (c) => {
 
   return c.json({ item }, 201);
 });
-
-// Helper to check if user can access an item (handles personal items)
-async function canAccessItem(db: D1Database, itemId: string, userEmail: string): Promise<boolean> {
-  // Walk up to root to find if any ancestor is personal and not owned by user
-  let currentId: string | null = itemId;
-  while (currentId) {
-    const result: { parent_id: string | null; is_personal: number; created_by: string } | null = await db.prepare(
-      'SELECT parent_id, is_personal, created_by FROM items WHERE id = ?'
-    )
-      .bind(currentId)
-      .first();
-
-    if (!result) return false;
-    if (result.is_personal && result.created_by !== userEmail) return false;
-    currentId = result.parent_id;
-  }
-  return true;
-}
 
 // GET /api/items/:id - Get single item
 items.get('/items/:id', async (c) => {
@@ -146,6 +144,23 @@ items.patch('/items/:id', async (c) => {
   // Check access for personal items
   if (!await canAccessItem(c.env.DB, id, userEmail)) {
     return c.json({ error: 'Item not found' }, 404);
+  }
+
+  // Validate category if provided
+  if (body.category !== undefined && !isValidCategory(body.category)) {
+    return c.json({ error: 'Invalid category' }, 400);
+  }
+
+  // Validate text lengths
+  if (body.name !== undefined) {
+    const nameError = validateName(body.name);
+    if (nameError) {
+      return c.json({ error: nameError.message }, 400);
+    }
+  }
+  const descError = validateDescription(body.description);
+  if (descError) {
+    return c.json({ error: descError.message }, 400);
   }
 
   const updates: string[] = [];
@@ -243,6 +258,7 @@ items.get('/items/:id/children', async (c) => {
 // POST /api/items/:id/children - Create child item
 items.post('/items/:id/children', async (c) => {
   const parentId = c.req.param('id');
+  const userEmail = c.get('userEmail');
 
   // Verify parent exists
   const parent = await c.env.DB.prepare('SELECT id FROM items WHERE id = ?')
@@ -250,6 +266,11 @@ items.post('/items/:id/children', async (c) => {
     .first();
 
   if (!parent) {
+    return c.json({ error: 'Parent item not found' }, 404);
+  }
+
+  // Check access for personal items
+  if (!await canAccessItem(c.env.DB, parentId, userEmail)) {
     return c.json({ error: 'Parent item not found' }, 404);
   }
 
@@ -263,9 +284,22 @@ items.post('/items/:id/children', async (c) => {
     return c.json({ error: 'name and category are required' }, 400);
   }
 
+  if (!isValidCategory(body.category)) {
+    return c.json({ error: 'Invalid category' }, 400);
+  }
+
+  const nameError = validateName(body.name);
+  if (nameError) {
+    return c.json({ error: nameError.message }, 400);
+  }
+
+  const descError = validateDescription(body.description);
+  if (descError) {
+    return c.json({ error: descError.message }, 400);
+  }
+
   const id = ulid();
   const now = new Date().toISOString();
-  const userEmail = c.get('userEmail');
 
   await c.env.DB.prepare(
     `INSERT INTO items (id, parent_id, name, category, description, created_by, created_at, updated_at)

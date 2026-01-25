@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import { ulid } from 'ulid';
 import type { Task, Completion, IntervalType } from '../lib/types';
 import { calculateTaskStatus } from '../lib/status';
+import { canAccessItem } from './auth';
+import { isValidIntervalType, validateName, validateDescription, validateMeterType } from './validation';
 
 type Env = {
   Bindings: {
@@ -31,23 +33,6 @@ async function getItemLocationId(db: D1Database, itemId: string): Promise<string
     currentId = result.parent_id;
   }
   return null;
-}
-
-// Helper to check if user can access an item (handles personal items)
-async function canAccessItem(db: D1Database, itemId: string, userEmail: string): Promise<boolean> {
-  let currentId: string | null = itemId;
-  while (currentId) {
-    const result: { parent_id: string | null; is_personal: number; created_by: string } | null = await db.prepare(
-      'SELECT parent_id, is_personal, created_by FROM items WHERE id = ?'
-    )
-      .bind(currentId)
-      .first();
-
-    if (!result) return false;
-    if (result.is_personal && result.created_by !== userEmail) return false;
-    currentId = result.parent_id;
-  }
-  return true;
 }
 
 // GET /api/tasks - List all tasks across all items
@@ -197,6 +182,7 @@ async function getDescendantIds(db: D1Database, itemId: string): Promise<string[
 // Use ?tree=true to include tasks from all descendant items
 tasks.get('/items/:itemId/tasks', async (c) => {
   const itemId = c.req.param('itemId');
+  const userEmail = c.get('userEmail');
   const includeTree = c.req.query('tree') === 'true';
 
   // Verify item exists
@@ -205,6 +191,11 @@ tasks.get('/items/:itemId/tasks', async (c) => {
     .first();
 
   if (!item) {
+    return c.json({ error: 'Item not found' }, 404);
+  }
+
+  // Check access for personal items
+  if (!await canAccessItem(c.env.DB, itemId, userEmail)) {
     return c.json({ error: 'Item not found' }, 404);
   }
 
@@ -259,6 +250,7 @@ tasks.get('/items/:itemId/tasks', async (c) => {
 // POST /api/items/:itemId/tasks - Create task for an item
 tasks.post('/items/:itemId/tasks', async (c) => {
   const itemId = c.req.param('itemId');
+  const userEmail = c.get('userEmail');
 
   // Verify item exists
   const item = await c.env.DB.prepare('SELECT id FROM items WHERE id = ?')
@@ -266,6 +258,11 @@ tasks.post('/items/:itemId/tasks', async (c) => {
     .first();
 
   if (!item) {
+    return c.json({ error: 'Item not found' }, 404);
+  }
+
+  // Check access for personal items
+  if (!await canAccessItem(c.env.DB, itemId, userEmail)) {
     return c.json({ error: 'Item not found' }, 404);
   }
 
@@ -284,9 +281,27 @@ tasks.post('/items/:itemId/tasks', async (c) => {
     return c.json({ error: 'name and interval_type are required' }, 400);
   }
 
+  if (!isValidIntervalType(body.interval_type)) {
+    return c.json({ error: 'Invalid interval_type' }, 400);
+  }
+
+  const nameError = validateName(body.name);
+  if (nameError) {
+    return c.json({ error: nameError.message }, 400);
+  }
+
+  const descError = validateDescription(body.description);
+  if (descError) {
+    return c.json({ error: descError.message }, 400);
+  }
+
+  const meterTypeError = validateMeterType(body.interval_usage_unit);
+  if (meterTypeError) {
+    return c.json({ error: meterTypeError.message }, 400);
+  }
+
   const id = ulid();
   const now = new Date().toISOString();
-  const userEmail = c.get('userEmail');
 
   await c.env.DB.prepare(
     `INSERT INTO tasks (id, item_id, name, description, interval_type, interval_months, interval_days, interval_usage_value, interval_usage_unit, due_date, created_by, created_at, updated_at)
@@ -319,11 +334,18 @@ tasks.post('/items/:itemId/tasks', async (c) => {
 // GET /api/tasks/:id - Get single task
 tasks.get('/tasks/:id', async (c) => {
   const id = c.req.param('id');
+  const userEmail = c.get('userEmail');
+
   const task = await c.env.DB.prepare('SELECT * FROM tasks WHERE id = ?')
     .bind(id)
     .first<Task>();
 
   if (!task) {
+    return c.json({ error: 'Task not found' }, 404);
+  }
+
+  // Check access for personal items
+  if (!await canAccessItem(c.env.DB, task.item_id, userEmail)) {
     return c.json({ error: 'Task not found' }, 404);
   }
 
@@ -359,6 +381,8 @@ tasks.get('/tasks/:id', async (c) => {
 // PATCH /api/tasks/:id - Update task
 tasks.patch('/tasks/:id', async (c) => {
   const id = c.req.param('id');
+  const userEmail = c.get('userEmail');
+
   const body = await c.req.json<{
     name?: string;
     description?: string;
@@ -376,6 +400,32 @@ tasks.patch('/tasks/:id', async (c) => {
 
   if (!existing) {
     return c.json({ error: 'Task not found' }, 404);
+  }
+
+  // Check access for personal items
+  if (!await canAccessItem(c.env.DB, existing.item_id, userEmail)) {
+    return c.json({ error: 'Task not found' }, 404);
+  }
+
+  // Validate interval_type if provided
+  if (body.interval_type !== undefined && !isValidIntervalType(body.interval_type)) {
+    return c.json({ error: 'Invalid interval_type' }, 400);
+  }
+
+  // Validate text lengths
+  if (body.name !== undefined) {
+    const nameError = validateName(body.name);
+    if (nameError) {
+      return c.json({ error: nameError.message }, 400);
+    }
+  }
+  const descError = validateDescription(body.description);
+  if (descError) {
+    return c.json({ error: descError.message }, 400);
+  }
+  const meterTypeError = validateMeterType(body.interval_usage_unit);
+  if (meterTypeError) {
+    return c.json({ error: meterTypeError.message }, 400);
   }
 
   const updates: string[] = [];
@@ -436,12 +486,18 @@ tasks.patch('/tasks/:id', async (c) => {
 // DELETE /api/tasks/:id - Delete task
 tasks.delete('/tasks/:id', async (c) => {
   const id = c.req.param('id');
+  const userEmail = c.get('userEmail');
 
   const existing = await c.env.DB.prepare('SELECT * FROM tasks WHERE id = ?')
     .bind(id)
     .first<Task>();
 
   if (!existing) {
+    return c.json({ error: 'Task not found' }, 404);
+  }
+
+  // Check access for personal items
+  if (!await canAccessItem(c.env.DB, existing.item_id, userEmail)) {
     return c.json({ error: 'Task not found' }, 404);
   }
 

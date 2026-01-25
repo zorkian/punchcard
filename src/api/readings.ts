@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { ulid } from 'ulid';
 import type { Reading } from '../lib/types';
+import { canAccessItem } from './auth';
+import { validateNotes, validateMeterType } from './validation';
 
 type Env = {
   Bindings: {
@@ -19,6 +21,7 @@ const readings = new Hono<Env>();
 // Returns the latest reading for each meter type, plus optionally full history
 readings.get('/items/:itemId/readings', async (c) => {
   const itemId = c.req.param('itemId');
+  const userEmail = c.get('userEmail');
   const history = c.req.query('history') === 'true';
 
   // Verify item exists
@@ -27,6 +30,11 @@ readings.get('/items/:itemId/readings', async (c) => {
     .first();
 
   if (!item) {
+    return c.json({ error: 'Item not found' }, 404);
+  }
+
+  // Check access for personal items
+  if (!await canAccessItem(c.env.DB, itemId, userEmail)) {
     return c.json({ error: 'Item not found' }, 404);
   }
 
@@ -71,6 +79,12 @@ readings.post('/items/:itemId/readings', async (c) => {
     return c.json({ error: 'Item not found' }, 404);
   }
 
+  // Check access for personal items
+  const userEmail = c.get('userEmail');
+  if (!await canAccessItem(c.env.DB, itemId, userEmail)) {
+    return c.json({ error: 'Item not found' }, 404);
+  }
+
   const body = await c.req.json<{
     meter_type: string;
     value: number;
@@ -80,6 +94,16 @@ readings.post('/items/:itemId/readings', async (c) => {
 
   if (!body.meter_type || body.value === undefined) {
     return c.json({ error: 'meter_type and value are required' }, 400);
+  }
+
+  const meterTypeError = validateMeterType(body.meter_type);
+  if (meterTypeError) {
+    return c.json({ error: meterTypeError.message }, 400);
+  }
+
+  const notesError = validateNotes(body.notes);
+  if (notesError) {
+    return c.json({ error: notesError.message }, 400);
   }
 
   // Check min allowed value - can't go below the max completion reading
@@ -103,7 +127,6 @@ readings.post('/items/:itemId/readings', async (c) => {
 
   const id = ulid();
   const now = new Date().toISOString();
-  const userEmail = c.get('userEmail');
 
   await c.env.DB.prepare(
     `INSERT INTO readings (id, item_id, meter_type, value, recorded_at, recorded_by, notes, created_at)
