@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { createItem } from '../lib/api';
+import { createItem, createLocation, getLocations } from '../lib/api';
+import { useAsync } from '../lib/hooks';
 import type { ItemCategory } from '../lib/types';
 
 const CATEGORIES: { value: ItemCategory; label: string }[] = [
@@ -13,11 +14,29 @@ const CATEGORIES: { value: ItemCategory; label: string }[] = [
 
 export function NewItem() {
   const navigate = useNavigate();
+  const { data: locations, refetch: refetchLocations } = useAsync(getLocations, []);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<ItemCategory>('vehicle');
   const [description, setDescription] = useState('');
+  const [locationId, setLocationId] = useState<string>('');
+  const [newLocationName, setNewLocationName] = useState('');
+  const [showNewLocation, setShowNewLocation] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleAddLocation = async () => {
+    if (!newLocationName.trim()) return;
+
+    try {
+      const location = await createLocation(newLocationName.trim());
+      await refetchLocations();
+      setLocationId(location.id);
+      setNewLocationName('');
+      setShowNewLocation(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create location');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,6 +53,7 @@ export function NewItem() {
         name: name.trim(),
         category,
         description: description.trim() || undefined,
+        location_id: locationId || undefined,
       });
       navigate(`/items/${item.id}`);
     } catch (err) {
@@ -90,6 +110,61 @@ export function NewItem() {
             placeholder="Optional details..."
             rows={3}
           />
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="location">Location</label>
+          {!showNewLocation ? (
+            <div className="location-select-row">
+              <select
+                id="location"
+                value={locationId}
+                onChange={(e) => setLocationId(e.target.value)}
+              >
+                <option value="">No location</option>
+                {locations?.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-small btn-secondary"
+                onClick={() => setShowNewLocation(true)}
+              >
+                + New
+              </button>
+            </div>
+          ) : (
+            <div className="location-select-row">
+              <input
+                type="text"
+                value={newLocationName}
+                onChange={(e) => setNewLocationName(e.target.value)}
+                placeholder="Location name"
+                autoFocus
+              />
+              <button
+                type="button"
+                className="btn btn-small btn-primary"
+                onClick={handleAddLocation}
+                disabled={!newLocationName.trim()}
+              >
+                Add
+              </button>
+              <button
+                type="button"
+                className="btn btn-small btn-secondary"
+                onClick={() => {
+                  setShowNewLocation(false);
+                  setNewLocationName('');
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="form-buttons">

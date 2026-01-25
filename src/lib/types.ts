@@ -7,9 +7,16 @@ export interface User {
   created_at: string;
 }
 
+export interface Location {
+  id: string;
+  name: string;
+  created_at: string;
+}
+
 export interface Item {
   id: string;
   parent_id: string | null;
+  location_id: string | null;
   name: string;
   category: ItemCategory;
   description: string | null;

@@ -33,6 +33,7 @@ items.post('/items', async (c) => {
     category: ItemCategory;
     description?: string;
     parent_id?: string;
+    location_id?: string;
   }>();
 
   if (!body.name || !body.category) {
@@ -43,13 +44,17 @@ items.post('/items', async (c) => {
   const now = new Date().toISOString();
   const userEmail = c.get('userEmail');
 
+  // Only top-level items can have a location_id
+  const locationId = body.parent_id ? null : (body.location_id || null);
+
   await c.env.DB.prepare(
-    `INSERT INTO items (id, parent_id, name, category, description, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO items (id, parent_id, location_id, name, category, description, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
       body.parent_id || null,
+      locationId,
       body.name,
       body.category,
       body.description || null,
@@ -88,6 +93,7 @@ items.patch('/items/:id', async (c) => {
     category?: ItemCategory;
     description?: string;
     parent_id?: string | null;
+    location_id?: string | null;
   }>();
 
   const existing = await c.env.DB.prepare('SELECT * FROM items WHERE id = ?')
@@ -116,6 +122,11 @@ items.patch('/items/:id', async (c) => {
   if (body.parent_id !== undefined) {
     updates.push('parent_id = ?');
     values.push(body.parent_id);
+  }
+  // Only allow location_id on top-level items
+  if (body.location_id !== undefined && !existing.parent_id) {
+    updates.push('location_id = ?');
+    values.push(body.location_id);
   }
 
   if (updates.length === 0) {

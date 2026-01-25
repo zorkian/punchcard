@@ -1,4 +1,4 @@
-import type { Item, Task, Completion, Reading, TaskStatus } from './types';
+import type { Item, Task, Completion, Reading, TaskStatus, Location } from './types';
 
 const API_BASE = '/api';
 
@@ -35,6 +35,7 @@ export async function createItem(item: {
   category: string;
   description?: string;
   parent_id?: string;
+  location_id?: string;
 }): Promise<Item> {
   const data = await fetchJSON<{ item: Item }>('/items', {
     method: 'POST',
@@ -48,6 +49,7 @@ export async function updateItem(
   updates: {
     name?: string;
     description?: string;
+    location_id?: string | null;
   }
 ): Promise<Item> {
   const data = await fetchJSON<{ item: Item }>(`/items/${id}`, {
@@ -77,8 +79,9 @@ export interface TaskWithStatus extends Task {
   item_name?: string;
 }
 
-export async function getAllTasks(): Promise<TaskWithStatus[]> {
-  const data = await fetchJSON<{ tasks: TaskWithStatus[] }>('/tasks');
+export async function getAllTasks(options?: { locationId?: string }): Promise<TaskWithStatus[]> {
+  const query = options?.locationId ? `?location_id=${options.locationId}` : '';
+  const data = await fetchJSON<{ tasks: TaskWithStatus[] }>(`/tasks${query}`);
   return data.tasks;
 }
 
@@ -181,4 +184,18 @@ export async function createReading(
     }
   );
   return data.reading;
+}
+
+// Locations
+export async function getLocations(): Promise<Location[]> {
+  const data = await fetchJSON<{ locations: Location[] }>('/locations');
+  return data.locations;
+}
+
+export async function createLocation(name: string): Promise<Location> {
+  const data = await fetchJSON<{ location: Location }>('/locations', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+  return data.location;
 }

@@ -16,16 +16,66 @@ type Env = {
 
 const tasks = new Hono<Env>();
 
+// Helper to get the location_id for an item (walks up to root if needed)
+async function getItemLocationId(db: D1Database, itemId: string): Promise<string | null> {
+  let currentId: string | null = itemId;
+  while (currentId) {
+    const item = await db.prepare(
+      'SELECT parent_id, location_id FROM items WHERE id = ?'
+    )
+      .bind(currentId)
+      .first<{ parent_id: string | null; location_id: string | null }>();
+
+    if (!item) return null;
+    if (item.location_id) return item.location_id;
+    currentId = item.parent_id;
+  }
+  return null;
+}
+
 // GET /api/tasks - List all tasks across all items
 // Returns tasks with status, sorted by urgency (overdue first, then due_soon)
+// Optional: ?location_id= to filter by location
 tasks.get('/tasks', async (c) => {
-  const result = await c.env.DB.prepare(
-    'SELECT * FROM tasks ORDER BY created_at DESC'
-  ).all<Task>();
+  const locationFilter = c.req.query('location_id');
+
+  // Get tasks, optionally filtered by location
+  let tasksResult;
+  if (locationFilter) {
+    // Get all top-level items at this location
+    const itemsAtLocation = await c.env.DB.prepare(
+      'SELECT id FROM items WHERE location_id = ? AND parent_id IS NULL'
+    )
+      .bind(locationFilter)
+      .all<{ id: string }>();
+
+    if (itemsAtLocation.results.length === 0) {
+      return c.json({ tasks: [] });
+    }
+
+    // Get all descendant items for these top-level items
+    const allItemIds: string[] = [];
+    for (const item of itemsAtLocation.results) {
+      allItemIds.push(item.id);
+      const descendants = await getDescendantIds(c.env.DB, item.id);
+      allItemIds.push(...descendants);
+    }
+
+    const placeholders = allItemIds.map(() => '?').join(', ');
+    tasksResult = await c.env.DB.prepare(
+      `SELECT * FROM tasks WHERE item_id IN (${placeholders}) ORDER BY created_at DESC`
+    )
+      .bind(...allItemIds)
+      .all<Task>();
+  } else {
+    tasksResult = await c.env.DB.prepare(
+      'SELECT * FROM tasks ORDER BY created_at DESC'
+    ).all<Task>();
+  }
 
   // Get last completion and latest reading for each task to calculate status
   const tasksWithStatus = await Promise.all(
-    result.results.map(async (task) => {
+    tasksResult.results.map(async (task) => {
       const lastCompletion = await c.env.DB.prepare(
         'SELECT * FROM completions WHERE task_id = ? ORDER BY completed_at DESC LIMIT 1'
       )

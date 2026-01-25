@@ -7,10 +7,12 @@ import {
   getItemChildren,
   getItemReadings,
   getTaskCompletions,
+  getLocations,
   createCompletion,
   createReading,
   createItem,
   createTask,
+  createLocation,
   updateItem,
   updateTask,
   deleteItem,
@@ -40,10 +42,14 @@ export function ItemDetail() {
     () => (item?.parent_id ? getItem(item.parent_id) : Promise.resolve(null)),
     [item?.parent_id]
   );
+  const { data: locations, refetch: refetchLocations } = useAsync(getLocations, []);
 
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editLocationId, setEditLocationId] = useState<string>('');
+  const [showNewLocation, setShowNewLocation] = useState(false);
+  const [newLocationName, setNewLocationName] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -52,6 +58,9 @@ export function ItemDetail() {
     setEditing(false);
     setEditName('');
     setEditDescription('');
+    setEditLocationId('');
+    setShowNewLocation(false);
+    setNewLocationName('');
   }, [id]);
 
   const handleReadingAdded = () => {
@@ -63,6 +72,7 @@ export function ItemDetail() {
     if (!item) return;
     setEditName(item.name);
     setEditDescription(item.description || '');
+    setEditLocationId(item.location_id || '');
     setEditing(true);
   };
 
@@ -70,6 +80,22 @@ export function ItemDetail() {
     setEditing(false);
     setEditName('');
     setEditDescription('');
+    setEditLocationId('');
+    setShowNewLocation(false);
+    setNewLocationName('');
+  };
+
+  const handleAddLocation = async () => {
+    if (!newLocationName.trim()) return;
+    try {
+      const location = await createLocation(newLocationName.trim());
+      await refetchLocations();
+      setEditLocationId(location.id);
+      setNewLocationName('');
+      setShowNewLocation(false);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to create location');
+    }
   };
 
   const saveEditing = async () => {
@@ -80,6 +106,8 @@ export function ItemDetail() {
       await updateItem(item.id, {
         name: editName.trim(),
         description: editDescription.trim() || undefined,
+        // Only update location for top-level items
+        ...(!item.parent_id && { location_id: editLocationId || null }),
       });
       setEditing(false);
       refetchItem();
@@ -156,6 +184,60 @@ export function ItemDetail() {
               placeholder="Description (optional)"
               className="edit-description-input"
             />
+            {!item.parent_id && (
+              <div className="edit-location-row">
+                <label>Location</label>
+                {!showNewLocation ? (
+                  <div className="location-select-row">
+                    <select
+                      value={editLocationId}
+                      onChange={(e) => setEditLocationId(e.target.value)}
+                    >
+                      <option value="">No location</option>
+                      {locations?.map((loc) => (
+                        <option key={loc.id} value={loc.id}>
+                          {loc.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-secondary"
+                      onClick={() => setShowNewLocation(true)}
+                    >
+                      + New
+                    </button>
+                  </div>
+                ) : (
+                  <div className="location-select-row">
+                    <input
+                      type="text"
+                      value={newLocationName}
+                      onChange={(e) => setNewLocationName(e.target.value)}
+                      placeholder="Location name"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-small btn-primary"
+                      onClick={handleAddLocation}
+                      disabled={!newLocationName.trim()}
+                    >
+                      Add
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-secondary"
+                      onClick={() => {
+                        setShowNewLocation(false);
+                        setNewLocationName('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="edit-actions">
               <button
                 className="btn btn-primary btn-small"
@@ -193,6 +275,13 @@ export function ItemDetail() {
             {!item.description && (
               <p className="item-description-empty clickable" onClick={startEditing} title="Click to add description">
                 Add description...
+              </p>
+            )}
+            {!item.parent_id && (
+              <p className="item-location clickable" onClick={startEditing} title="Click to edit">
+                {item.location_id
+                  ? locations?.find((l) => l.id === item.location_id)?.name || 'Unknown location'
+                  : 'No location set'}
               </p>
             )}
           </>

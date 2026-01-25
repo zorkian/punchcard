@@ -1,12 +1,20 @@
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAsync } from '../lib/hooks';
-import { getItems, getItemTasks, getAllTasks, type TaskWithStatus } from '../lib/api';
+import { getItems, getItemTasks, getAllTasks, getLocations, type TaskWithStatus } from '../lib/api';
 import { StatusBadge } from '../components/StatusBadge';
-import type { Item } from '../lib/types';
+import type { Item, Location } from '../lib/types';
 
 export function Dashboard() {
+  const [selectedLocationId, setSelectedLocationId] = useState<string>('');
+  const { data: locations } = useAsync(getLocations, []);
   const { data: items, status, error } = useAsync(getItems, []);
-  const { data: allTasks } = useAsync(getAllTasks, []);
+
+  const fetchTasks = useCallback(
+    () => getAllTasks(selectedLocationId ? { locationId: selectedLocationId } : undefined),
+    [selectedLocationId]
+  );
+  const { data: allTasks } = useAsync(fetchTasks, [selectedLocationId]);
 
   if (status === 'loading' || status === 'idle') {
     return <div className="loading">Loading...</div>;
@@ -47,9 +55,33 @@ export function Dashboard() {
       return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
     });
 
+  // Filter items by selected location
+  const filteredItems = selectedLocationId
+    ? items.filter((item) => item.location_id === selectedLocationId)
+    : items;
+
   return (
     <div>
-      <h1>Dashboard</h1>
+      <div className="dashboard-header">
+        <h1>Dashboard</h1>
+        {locations && locations.length > 0 && (
+          <div className="location-filter">
+            <label htmlFor="location-select">Location</label>
+            <select
+              id="location-select"
+              value={selectedLocationId}
+              onChange={(e) => setSelectedLocationId(e.target.value)}
+            >
+              <option value="">All Locations</option>
+              {locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
 
       {overdueTasks.length > 0 && (
         <section className="section tasks-due-section tasks-overdue">
@@ -62,24 +94,31 @@ export function Dashboard() {
         </section>
       )}
 
-      {upcomingTasks.length > 0 && (
-        <section className="section tasks-due-section tasks-upcoming">
-          <h2>Coming Up (Next 90 Days)</h2>
+      <section className="section tasks-due-section tasks-upcoming">
+        <h2>Coming Up (Next 90 Days)</h2>
+        {upcomingTasks.length > 0 ? (
           <div className="tasks-due-list">
             {upcomingTasks.map((task) => (
               <TaskDueRow key={task.id} task={task} />
             ))}
           </div>
-        </section>
-      )}
+        ) : (
+          <div className="tasks-due-empty">
+            Nothing due in the next 90 days
+          </div>
+        )}
+      </section>
 
       <section className="section">
         <h2>Items</h2>
         <div className="items-grid">
-          {items.map((item) => (
+          {filteredItems.map((item) => (
             <ItemCard key={item.id} item={item} />
           ))}
         </div>
+        {filteredItems.length === 0 && items.length > 0 && (
+          <p className="empty-text">No items at this location.</p>
+        )}
       </section>
     </div>
   );
