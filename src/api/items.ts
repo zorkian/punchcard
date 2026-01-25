@@ -7,6 +7,7 @@ type Env = {
   Bindings: {
     DB: D1Database;
     FILES: R2Bucket;
+    FILES_PUBLIC_URL: string;
     ENVIRONMENT: string;
   };
   Variables: {
@@ -219,10 +220,10 @@ items.post('/items/:id/thumbnail', async (c) => {
     return c.json({ error: 'Invalid file type. Allowed: JPEG, PNG, GIF, WebP' }, 400);
   }
 
-  // Validate file size (1MB limit)
-  const maxSize = 1024 * 1024; // 1MB
+  // Validate file size (20MB limit - resizing happens on serve)
+  const maxSize = 20 * 1024 * 1024; // 20MB
   if (file.size > maxSize) {
-    return c.json({ error: 'File too large. Maximum size is 1MB' }, 400);
+    return c.json({ error: 'File too large. Maximum size is 20MB' }, 400);
   }
 
   // Generate R2 key
@@ -275,7 +276,8 @@ items.delete('/items/:id/thumbnail', async (c) => {
   return c.json({ item });
 });
 
-// GET /api/items/:id/thumbnail - Serve thumbnail
+// GET /api/items/:id/thumbnail - Serve thumbnail with optional resizing
+// Query params: w (width), h (height) - defaults to 256x256
 items.get('/items/:id/thumbnail', async (c) => {
   const id = c.req.param('id');
   const userEmail = c.get('userEmail');
@@ -290,17 +292,52 @@ items.get('/items/:id/thumbnail', async (c) => {
     return c.json({ error: 'No thumbnail' }, 404);
   }
 
-  const object = await c.env.FILES.get(item.thumbnail_r2_key);
+  // Parse size params (default 256x256)
+  const width = parseInt(c.req.query('w') || '256');
+  const height = parseInt(c.req.query('h') || '256');
 
-  if (!object) {
-    return c.json({ error: 'Thumbnail not found in storage' }, 404);
+  // Clamp dimensions to reasonable range
+  const clampedWidth = Math.min(Math.max(width, 32), 2048);
+  const clampedHeight = Math.min(Math.max(height, 32), 2048);
+
+  // If no public URL configured, fall back to serving from R2 directly
+  if (!c.env.FILES_PUBLIC_URL) {
+    const object = await c.env.FILES.get(item.thumbnail_r2_key);
+    if (!object) {
+      return c.json({ error: 'Thumbnail not found in storage' }, 404);
+    }
+    const headers = new Headers();
+    headers.set('Content-Type', object.httpMetadata?.contentType || 'image/jpeg');
+    headers.set('Cache-Control', 'public, max-age=3600');
+    return new Response(object.body, { headers });
   }
 
-  const headers = new Headers();
-  headers.set('Content-Type', object.httpMetadata?.contentType || 'image/jpeg');
-  headers.set('Cache-Control', 'public, max-age=3600');
+  // Fetch from R2 public URL with Cloudflare Image Resizing
+  const imageUrl = `${c.env.FILES_PUBLIC_URL}/${item.thumbnail_r2_key}`;
 
-  return new Response(object.body, { headers });
+  const response = await fetch(imageUrl, {
+    cf: {
+      image: {
+        width: clampedWidth,
+        height: clampedHeight,
+        fit: 'cover',
+        quality: 85,
+      },
+    },
+  });
+
+  if (!response.ok) {
+    return c.json({ error: 'Failed to fetch thumbnail' }, 500);
+  }
+
+  // Return with caching headers
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'public, max-age=86400'); // 24 hours
+
+  return new Response(response.body, {
+    status: response.status,
+    headers,
+  });
 });
 
 export default items;

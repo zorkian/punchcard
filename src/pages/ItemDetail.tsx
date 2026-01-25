@@ -233,7 +233,7 @@ export function ItemDetail() {
           <div className="item-thumbnail-section">
             {item.thumbnail_r2_key ? (
               <div className="item-thumbnail">
-                <img src={getItemThumbnailUrl(item.id)} alt="" />
+                <img src={getItemThumbnailUrl(item.id, { w: 240, h: 240 })} alt="" />
                 <div className="thumbnail-actions">
                   <label className="btn btn-small btn-secondary thumbnail-btn">
                     {uploadingThumbnail ? '...' : 'Change'}

@@ -99,8 +99,12 @@ export async function deleteItemThumbnail(itemId: string): Promise<Item> {
   return data.item;
 }
 
-export function getItemThumbnailUrl(itemId: string): string {
-  return `${API_BASE}/items/${itemId}/thumbnail`;
+export function getItemThumbnailUrl(itemId: string, size?: { w?: number; h?: number }): string {
+  const params = new URLSearchParams();
+  if (size?.w) params.set('w', size.w.toString());
+  if (size?.h) params.set('h', size.h.toString());
+  const query = params.toString();
+  return `${API_BASE}/items/${itemId}/thumbnail${query ? `?${query}` : ''}`;
 }
 
 // Tasks
