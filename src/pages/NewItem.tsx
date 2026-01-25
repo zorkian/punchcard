@@ -18,6 +18,7 @@ export function NewItem() {
   const [name, setName] = useState('');
   const [category, setCategory] = useState<ItemCategory>('vehicle');
   const [description, setDescription] = useState('');
+  const [url, setUrl] = useState('');
   const [locationId, setLocationId] = useState<string>('');
   const [newLocationName, setNewLocationName] = useState('');
   const [showNewLocation, setShowNewLocation] = useState(false);
@@ -54,6 +55,7 @@ export function NewItem() {
         name: name.trim(),
         category,
         description: description.trim() || undefined,
+        url: url.trim() || undefined,
         location_id: locationId || undefined,
         is_personal: isPersonal || undefined,
       });
@@ -111,6 +113,17 @@ export function NewItem() {
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Optional details..."
             rows={3}
+          />
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="url">URL</label>
+          <input
+            id="url"
+            type="url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://..."
           />
         </div>
 

@@ -62,6 +62,7 @@ export function ItemDetail() {
   // Item edit form state
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editUrl, setEditUrl] = useState('');
   const [editLocationId, setEditLocationId] = useState<string>('');
   const [editIsPersonal, setEditIsPersonal] = useState(false);
   const [showNewLocation, setShowNewLocation] = useState(false);
@@ -74,6 +75,7 @@ export function ItemDetail() {
     setOpenForm(null);
     setEditName('');
     setEditDescription('');
+    setEditUrl('');
     setEditLocationId('');
     setEditIsPersonal(false);
     setShowNewLocation(false);
@@ -89,6 +91,7 @@ export function ItemDetail() {
     if (!item) return;
     setEditName(item.name);
     setEditDescription(item.description || '');
+    setEditUrl(item.url || '');
     setEditLocationId(item.location_id || '');
     setEditIsPersonal(!!item.is_personal);
     setOpenForm({ type: 'item-edit' });
@@ -98,6 +101,7 @@ export function ItemDetail() {
     setOpenForm(null);
     setEditName('');
     setEditDescription('');
+    setEditUrl('');
     setEditLocationId('');
     setEditIsPersonal(false);
     setShowNewLocation(false);
@@ -125,6 +129,7 @@ export function ItemDetail() {
       await updateItem(item.id, {
         name: editName.trim(),
         description: editDescription.trim() || undefined,
+        url: editUrl.trim() || null,
         // Only update location and is_personal for top-level items
         ...(!item.parent_id && {
           location_id: editLocationId || null,
@@ -205,6 +210,13 @@ export function ItemDetail() {
               onChange={(e) => setEditDescription(e.target.value)}
               placeholder="Description (optional)"
               className="edit-description-input"
+            />
+            <input
+              type="url"
+              value={editUrl}
+              onChange={(e) => setEditUrl(e.target.value)}
+              placeholder="URL (optional)"
+              className="edit-url-input"
             />
             {!item.parent_id && (
               <div className="edit-location-row">
@@ -308,6 +320,13 @@ export function ItemDetail() {
             {!item.description && (
               <p className="item-description-empty clickable" onClick={startEditing} title="Click to add description">
                 Add description...
+              </p>
+            )}
+            {item.url && (
+              <p className="item-url">
+                <a href={item.url} target="_blank" rel="noopener noreferrer">
+                  {item.url}
+                </a>
               </p>
             )}
             {!item.parent_id && (
@@ -667,6 +686,7 @@ function TasksSection({
 }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [taskUrl, setTaskUrl] = useState('');
   const [intervalType, setIntervalType] = useState<IntervalType>('calendar');
   const [intervalMonths, setIntervalMonths] = useState('12');
   const [intervalDays, setIntervalDays] = useState('');
@@ -682,6 +702,7 @@ function TasksSection({
     if (!showForm) {
       setName('');
       setDescription('');
+      setTaskUrl('');
       setIntervalType('calendar');
       setIntervalMonths('12');
       setIntervalDays('');
@@ -700,6 +721,7 @@ function TasksSection({
       await createTask(itemId, {
         name,
         description: description || undefined,
+        url: taskUrl || undefined,
         interval_type: intervalType,
         interval_months: intervalMonths ? parseInt(intervalMonths) : undefined,
         interval_days: intervalDays ? parseInt(intervalDays) : undefined,
@@ -709,6 +731,7 @@ function TasksSection({
       });
       setName('');
       setDescription('');
+      setTaskUrl('');
       setIntervalType('calendar');
       setIntervalMonths('12');
       setIntervalDays('');
@@ -758,6 +781,14 @@ function TasksSection({
               placeholder="Description (optional)"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+          <div className="form-group">
+            <input
+              type="url"
+              placeholder="URL (optional)"
+              value={taskUrl}
+              onChange={(e) => setTaskUrl(e.target.value)}
             />
           </div>
           <div className="form-group">
@@ -900,6 +931,7 @@ function TaskRow({
   // Edit form state
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editTaskUrl, setEditTaskUrl] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -917,6 +949,7 @@ function TaskRow({
     if (!isEditing) {
       setEditName('');
       setEditDescription('');
+      setEditTaskUrl('');
     }
   }, [isEditing]);
 
@@ -938,6 +971,7 @@ function TaskRow({
   const startEditing = () => {
     setEditName(task.name);
     setEditDescription(task.description || '');
+    setEditTaskUrl(task.url || '');
     setOpenForm({ type: 'task-edit', taskId: task.id });
   };
 
@@ -945,6 +979,7 @@ function TaskRow({
     setOpenForm(null);
     setEditName('');
     setEditDescription('');
+    setEditTaskUrl('');
   };
 
   const saveEditing = async () => {
@@ -955,6 +990,7 @@ function TaskRow({
       await updateTask(task.id, {
         name: editName.trim(),
         description: editDescription.trim() || undefined,
+        url: editTaskUrl.trim() || null,
       });
       setOpenForm(null);
       onTaskUpdated();
@@ -1072,6 +1108,13 @@ function TaskRow({
               placeholder="Description (optional)"
               className="edit-task-description-input"
             />
+            <input
+              type="url"
+              value={editTaskUrl}
+              onChange={(e) => setEditTaskUrl(e.target.value)}
+              placeholder="URL (optional)"
+              className="edit-task-url-input"
+            />
             <div className="edit-actions">
               <button
                 className="btn btn-primary btn-small"
@@ -1111,6 +1154,13 @@ function TaskRow({
             ) : (
               <p className="task-description-empty clickable" onClick={startEditing} title="Click to add description">
                 Add description...
+              </p>
+            )}
+            {task.url && (
+              <p className="task-url">
+                <a href={task.url} target="_blank" rel="noopener noreferrer">
+                  {task.url}
+                </a>
               </p>
             )}
           </>

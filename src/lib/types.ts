@@ -21,6 +21,7 @@ export interface Item {
   name: string;
   category: ItemCategory;
   description: string | null;
+  url: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -57,6 +58,7 @@ export interface Task {
   item_id: string;
   name: string;
   description: string | null;
+  url: string | null;
   interval_type: IntervalType;
   interval_months: number | null;
   interval_days: number | null;

@@ -128,6 +128,7 @@ tasks.post('/items/:itemId/tasks', async (c) => {
   const body = await c.req.json<{
     name: string;
     description?: string;
+    url?: string;
     interval_type: IntervalType;
     interval_months?: number;
     interval_days?: number;
@@ -162,6 +163,7 @@ tasks.post('/items/:itemId/tasks', async (c) => {
   const task = await db.createTask(c.env.DB, itemId, {
     name: body.name,
     description: body.description,
+    url: body.url,
     interval_type: body.interval_type,
     interval_months: body.interval_months,
     interval_days: body.interval_days,
@@ -220,6 +222,7 @@ tasks.patch('/tasks/:id', async (c) => {
   const body = await c.req.json<{
     name?: string;
     description?: string;
+    url?: string | null;
     interval_type?: IntervalType;
     interval_months?: number | null;
     interval_days?: number | null;

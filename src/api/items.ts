@@ -35,6 +35,7 @@ items.post('/items', async (c) => {
     name: string;
     category: ItemCategory;
     description?: string;
+    url?: string;
     parent_id?: string;
     location_id?: string;
     is_personal?: boolean;
@@ -64,6 +65,7 @@ items.post('/items', async (c) => {
     name: body.name,
     category: body.category,
     description: body.description,
+    url: body.url,
     parent_id: body.parent_id,
     location_id: body.location_id,
     is_personal: body.is_personal,
@@ -94,6 +96,7 @@ items.patch('/items/:id', async (c) => {
     name?: string;
     category?: ItemCategory;
     description?: string;
+    url?: string | null;
     parent_id?: string | null;
     location_id?: string | null;
     is_personal?: boolean;
@@ -162,6 +165,7 @@ items.post('/items/:id/children', async (c) => {
     name: string;
     category: ItemCategory;
     description?: string;
+    url?: string;
   }>();
 
   if (!body.name || !body.category) {
@@ -186,6 +190,7 @@ items.post('/items/:id/children', async (c) => {
     name: body.name,
     category: body.category,
     description: body.description,
+    url: body.url,
   }, userEmail);
 
   if (!item) {

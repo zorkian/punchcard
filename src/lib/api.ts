@@ -34,6 +34,7 @@ export async function createItem(item: {
   name: string;
   category: string;
   description?: string;
+  url?: string;
   parent_id?: string;
   location_id?: string;
   is_personal?: boolean;
@@ -50,6 +51,7 @@ export async function updateItem(
   updates: {
     name?: string;
     description?: string;
+    url?: string | null;
     location_id?: string | null;
     is_personal?: boolean;
   }
@@ -101,6 +103,7 @@ export async function createTask(
   task: {
     name: string;
     description?: string;
+    url?: string;
     interval_type: string;
     interval_months?: number;
     interval_days?: number;
@@ -121,6 +124,7 @@ export async function updateTask(
   updates: {
     name?: string;
     description?: string;
+    url?: string | null;
   }
 ): Promise<Task> {
   const data = await fetchJSON<{ task: Task }>(`/tasks/${id}`, {

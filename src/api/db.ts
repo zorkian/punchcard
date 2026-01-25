@@ -141,6 +141,7 @@ export interface CreateItemInput {
   name: string;
   category: ItemCategory;
   description?: string;
+  url?: string;
   parent_id?: string;
   location_id?: string;
   is_personal?: boolean;
@@ -150,6 +151,7 @@ export interface UpdateItemInput {
   name?: string;
   category?: ItemCategory;
   description?: string;
+  url?: string | null;
   parent_id?: string | null;
   location_id?: string | null;
   is_personal?: boolean;
@@ -171,8 +173,8 @@ export async function createItem(
   const isPersonal = data.parent_id ? 0 : (data.is_personal ? 1 : 0);
 
   await db.prepare(
-    `INSERT INTO items (id, parent_id, location_id, is_personal, name, category, description, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO items (id, parent_id, location_id, is_personal, name, category, description, url, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -182,6 +184,7 @@ export async function createItem(
       data.name,
       data.category,
       data.description || null,
+      data.url || null,
       userEmail,
       now,
       now
@@ -242,6 +245,10 @@ export async function updateItem(
   if (data.description !== undefined) {
     updates.push('description = ?');
     values.push(data.description);
+  }
+  if (data.url !== undefined) {
+    updates.push('url = ?');
+    values.push(data.url);
   }
   if (data.parent_id !== undefined) {
     updates.push('parent_id = ?');
@@ -408,6 +415,7 @@ export async function listTasks(
 export interface CreateTaskInput {
   name: string;
   description?: string;
+  url?: string;
   interval_type: IntervalType;
   interval_months?: number;
   interval_days?: number;
@@ -419,6 +427,7 @@ export interface CreateTaskInput {
 export interface UpdateTaskInput {
   name?: string;
   description?: string;
+  url?: string | null;
   interval_type?: IntervalType;
   interval_months?: number | null;
   interval_days?: number | null;
@@ -444,14 +453,15 @@ export async function createTask(
   const now = new Date().toISOString();
 
   await db.prepare(
-    `INSERT INTO tasks (id, item_id, name, description, interval_type, interval_months, interval_days, interval_usage_value, interval_usage_unit, due_date, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO tasks (id, item_id, name, description, url, interval_type, interval_months, interval_days, interval_usage_value, interval_usage_unit, due_date, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
       itemId,
       data.name,
       data.description || null,
+      data.url || null,
       data.interval_type,
       data.interval_months || null,
       data.interval_days || null,
@@ -498,6 +508,10 @@ export async function updateTask(
   if (data.description !== undefined) {
     updates.push('description = ?');
     values.push(data.description);
+  }
+  if (data.url !== undefined) {
+    updates.push('url = ?');
+    values.push(data.url);
   }
   if (data.interval_type !== undefined) {
     updates.push('interval_type = ?');
