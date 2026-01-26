@@ -66,17 +66,20 @@ CREATE TABLE IF NOT EXISTS tasks (
     item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     description TEXT,
-    interval_type TEXT NOT NULL CHECK (interval_type IN ('once', 'calendar', 'days', 'usage', 'calendar_or_usage', 'days_or_usage')),
+    url TEXT,
+    interval_type TEXT NOT NULL CHECK (interval_type IN ('once', 'calendar', 'days', 'usage', 'calendar_or_usage', 'days_or_usage', 'expiration')),
     interval_months INTEGER,
     interval_days INTEGER,
     interval_usage_value REAL,
     interval_usage_unit TEXT,
+    due_date TEXT,
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_tasks_item_id ON tasks(item_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_due_date ON tasks(due_date);
 
 -- Task metadata - flexible key/value attributes
 CREATE TABLE IF NOT EXISTS task_metadata (

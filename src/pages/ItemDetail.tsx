@@ -1437,7 +1437,14 @@ function TaskRow({
         )}
         <div className="task-meta">
           <span className="interval">{formatInterval(task)}</span>
-          {task.last_completion ? (
+          {task.interval_type === 'expiration' ? (
+            // Expiration tasks: show last completion date if available, but don't show "never done"
+            task.last_completion && (
+              <span className="last-done">
+                Last: {new Date(task.last_completion.completed_at).toLocaleDateString()}
+              </span>
+            )
+          ) : task.last_completion ? (
             <span className="last-done">
               {task.interval_type === 'once' ? 'Completed' : 'Last'}: {new Date(task.last_completion.completed_at).toLocaleDateString()}
             </span>
@@ -1452,7 +1459,12 @@ function TaskRow({
               Never done
             </span>
           )}
-          {task.due_date && (
+          {task.due_date && task.interval_type === 'expiration' && (
+            <span className="due-date">
+              Expires: {new Date(task.due_date).toLocaleDateString()}
+            </span>
+          )}
+          {task.due_date && task.interval_type !== 'expiration' && (
             <span className="due-date">
               Due: {new Date(task.due_date).toLocaleDateString()}
             </span>
