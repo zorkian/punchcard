@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { createItem, createLocation, getLocations } from '../lib/api';
-import { useAsync } from '../lib/hooks';
 import type { ItemCategory } from '../lib/types';
 
 const CATEGORIES: { value: ItemCategory; label: string }[] = [
@@ -14,7 +14,13 @@ const CATEGORIES: { value: ItemCategory; label: string }[] = [
 
 export function NewItem() {
   const navigate = useNavigate();
-  const { data: locations, refetch: refetchLocations } = useAsync(getLocations, []);
+  const queryClient = useQueryClient();
+
+  const { data: locations } = useQuery({
+    queryKey: ['locations'],
+    queryFn: getLocations,
+  });
+
   const [name, setName] = useState('');
   const [category, setCategory] = useState<ItemCategory>('vehicle');
   const [description, setDescription] = useState('');
@@ -23,48 +29,52 @@ export function NewItem() {
   const [newLocationName, setNewLocationName] = useState('');
   const [showNewLocation, setShowNewLocation] = useState(false);
   const [isPersonal, setIsPersonal] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleAddLocation = async () => {
-    if (!newLocationName.trim()) return;
-
-    try {
-      const location = await createLocation(newLocationName.trim());
-      await refetchLocations();
+  const createLocationMutation = useMutation({
+    mutationFn: (name: string) => createLocation(name),
+    onSuccess: (location) => {
+      queryClient.invalidateQueries({ queryKey: ['locations'] });
       setLocationId(location.id);
       setNewLocationName('');
       setShowNewLocation(false);
-    } catch (err) {
+    },
+    onError: (err) => {
       setError(err instanceof Error ? err.message : 'Failed to create location');
-    }
+    },
+  });
+
+  const createItemMutation = useMutation({
+    mutationFn: () => createItem({
+      name: name.trim(),
+      category,
+      description: description.trim() || undefined,
+      url: url.trim() || undefined,
+      location_id: locationId || undefined,
+      is_personal: isPersonal || undefined,
+    }),
+    onSuccess: (item) => {
+      queryClient.invalidateQueries({ queryKey: ['items'] });
+      navigate(`/items/${item.id}`);
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : 'Failed to create item');
+    },
+  });
+
+  const handleAddLocation = () => {
+    if (!newLocationName.trim()) return;
+    createLocationMutation.mutate(newLocationName.trim());
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setError('Name is required');
       return;
     }
-
-    setSubmitting(true);
     setError(null);
-
-    try {
-      const item = await createItem({
-        name: name.trim(),
-        category,
-        description: description.trim() || undefined,
-        url: url.trim() || undefined,
-        location_id: locationId || undefined,
-        is_personal: isPersonal || undefined,
-      });
-      navigate(`/items/${item.id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create item');
-    } finally {
-      setSubmitting(false);
-    }
+    createItemMutation.mutate();
   };
 
   return (
@@ -164,9 +174,9 @@ export function NewItem() {
                 type="button"
                 className="btn btn-small btn-primary"
                 onClick={handleAddLocation}
-                disabled={!newLocationName.trim()}
+                disabled={!newLocationName.trim() || createLocationMutation.isPending}
               >
-                Add
+                {createLocationMutation.isPending ? '...' : 'Add'}
               </button>
               <button
                 type="button"
@@ -200,9 +210,9 @@ export function NewItem() {
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={submitting}
+            disabled={createItemMutation.isPending}
           >
-            {submitting ? 'Creating...' : 'Create Item'}
+            {createItemMutation.isPending ? 'Creating...' : 'Create Item'}
           </button>
         </div>
       </form>
