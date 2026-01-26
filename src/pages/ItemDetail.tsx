@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useAsync } from '../lib/hooks';
+import { useAsync, invalidateCache } from '../lib/hooks';
 import {
   getItemWithReadings,
   getItemTasks,
@@ -168,6 +168,7 @@ export function ItemDetail() {
     setDeleting(true);
     try {
       await deleteItem(item.id);
+      invalidateCache(); // Clear all caches when item deleted
       setOpenForm(null);
       navigate(parent ? `/items/${parent.id}` : '/');
     } catch (err) {
@@ -1271,6 +1272,8 @@ function TaskRow({
     setDeleting(true);
     try {
       await deleteTask(task.id);
+      invalidateCache('tasks');
+      invalidateCache('item-tasks');
       onTaskUpdated();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to delete task');
@@ -1324,6 +1327,8 @@ function TaskRow({
       setMeterReading('');
       setNewExpirationDate('');
       setCompletions(null); // Reset to refetch on next view
+      invalidateCache('tasks'); // Clear dashboard task caches
+      invalidateCache('item-tasks'); // Clear item task caches
       onComplete();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to log completion');
@@ -1350,6 +1355,8 @@ function TaskRow({
       setLastDoneDate('');
       setLastDoneMeterReading('');
       setCompletions(null);
+      invalidateCache('tasks');
+      invalidateCache('item-tasks');
       onComplete();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to set last done date');

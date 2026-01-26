@@ -7,14 +7,14 @@ import type { Item, Location } from '../lib/types';
 
 export function Dashboard() {
   const [selectedLocationId, setSelectedLocationId] = useState<string>('');
-  const { data: locations } = useAsync(getLocations, []);
-  const { data: items, status, error } = useAsync(getItems, []);
+  const { data: locations } = useAsync(getLocations, [], 'locations');
+  const { data: items, status, error } = useAsync(getItems, [], 'items');
 
   const fetchTasks = useCallback(
     () => getAllTasks(selectedLocationId ? { locationId: selectedLocationId } : undefined),
     [selectedLocationId]
   );
-  const { data: allTasks } = useAsync(fetchTasks, [selectedLocationId]);
+  const { data: allTasks } = useAsync(fetchTasks, [selectedLocationId], `tasks:${selectedLocationId}`);
 
   if (status === 'loading' || status === 'idle') {
     return <div className="loading">Loading...</div>;
@@ -220,7 +220,7 @@ function TaskDueRow({ task }: { task: TaskWithStatus }) {
 
 function ItemCard({ item }: { item: Item }) {
   // Include tasks from child items to cascade status up
-  const { data: tasks } = useAsync(() => getItemTasks(item.id, { tree: true }), [item.id]);
+  const { data: tasks } = useAsync(() => getItemTasks(item.id, { tree: true }), [item.id], `item-tasks:${item.id}`);
 
   const overdueCount = tasks?.filter((t) => t.status === 'overdue').length ?? 0;
   const dueSoonCount = tasks?.filter((t) => t.status === 'due_soon').length ?? 0;

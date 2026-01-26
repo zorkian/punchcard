@@ -1,6 +1,9 @@
 -- Add 'expiration' to the interval_type CHECK constraint
 -- SQLite requires recreating the table to modify CHECK constraints
 
+-- Disable foreign keys to prevent CASCADE deletes during table swap
+PRAGMA foreign_keys = OFF;
+
 -- Create new table with updated constraint
 CREATE TABLE tasks_new (
     id TEXT PRIMARY KEY,
@@ -32,6 +35,9 @@ DROP TABLE tasks;
 -- Rename new table
 ALTER TABLE tasks_new RENAME TO tasks;
 
--- Recreate index
+-- Recreate indexes
 CREATE INDEX IF NOT EXISTS idx_tasks_item_id ON tasks(item_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_due_date ON tasks(due_date);
+
+-- Re-enable foreign keys
+PRAGMA foreign_keys = ON;
