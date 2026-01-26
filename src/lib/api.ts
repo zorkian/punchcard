@@ -124,6 +124,7 @@ export interface TaskWithStatus extends Task {
   due_usage: number | null;
   item_name?: string;
   item_is_personal?: boolean;
+  is_suppressed?: boolean;
 }
 
 export async function getAllTasks(options?: { locationId?: string }): Promise<TaskWithStatus[]> {
@@ -181,6 +182,24 @@ export async function deleteTask(id: string): Promise<void> {
   await fetchJSON<{ success: boolean }>(`/tasks/${id}`, {
     method: 'DELETE',
   });
+}
+
+export async function snoozeTask(taskId: string, days: number): Promise<Task> {
+  const suppressedUntil = new Date();
+  suppressedUntil.setDate(suppressedUntil.getDate() + days);
+  const data = await fetchJSON<{ task: Task }>(`/tasks/${taskId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ suppressed_until: suppressedUntil.toISOString() }),
+  });
+  return data.task;
+}
+
+export async function unsnoozeTask(taskId: string): Promise<Task> {
+  const data = await fetchJSON<{ task: Task }>(`/tasks/${taskId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ suppressed_until: null }),
+  });
+  return data.task;
 }
 
 // Completions

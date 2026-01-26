@@ -4,6 +4,14 @@ import { calculateTaskStatus } from '../lib/status';
 import * as db from './db';
 import { isValidIntervalType, validateName, validateDescription, validateMeterType } from './validation';
 
+/**
+ * Check if a task is currently suppressed (snoozed).
+ */
+function isSuppressed(suppressedUntil: string | null): boolean {
+  if (!suppressedUntil) return false;
+  return new Date(suppressedUntil) > new Date();
+}
+
 type Env = {
   Bindings: {
     DB: D1Database;
@@ -61,6 +69,7 @@ tasks.get('/tasks', async (c) => {
         last_completion: lastCompletion || null,
         item_name: itemInfo?.name || 'Unknown',
         item_is_personal: Boolean(itemInfo?.is_personal),
+        is_suppressed: isSuppressed(task.suppressed_until),
       };
     })
   );
@@ -121,6 +130,7 @@ tasks.get('/items/:itemId/tasks', async (c) => {
         ...task,
         ...status,
         last_completion: lastCompletion || null,
+        is_suppressed: isSuppressed(task.suppressed_until),
       };
     })
   );
@@ -220,6 +230,7 @@ tasks.get('/tasks/:id', async (c) => {
       ...task,
       ...status,
       last_completion: lastCompletion || null,
+      is_suppressed: isSuppressed(task.suppressed_until),
     },
   });
 });
@@ -239,6 +250,7 @@ tasks.patch('/tasks/:id', async (c) => {
     interval_usage_value?: number | null;
     interval_usage_unit?: string | null;
     due_date?: string | null;
+    suppressed_until?: string | null;
   }>();
 
   // Validate interval_type if provided

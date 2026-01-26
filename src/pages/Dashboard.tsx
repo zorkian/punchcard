@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { useAsync } from '../lib/hooks';
-import { getItems, getItemTasks, getAllTasks, getLocations, getItemThumbnailUrl, type TaskWithStatus } from '../lib/api';
+import { useAsync, invalidateCache } from '../lib/hooks';
+import { getItems, getItemTasks, getAllTasks, getLocations, getItemThumbnailUrl, snoozeTask, type TaskWithStatus } from '../lib/api';
 import { StatusBadge } from '../components/StatusBadge';
 import type { Item, Location } from '../lib/types';
 
@@ -14,7 +14,7 @@ export function Dashboard() {
     () => getAllTasks(selectedLocationId ? { locationId: selectedLocationId } : undefined),
     [selectedLocationId]
   );
-  const { data: allTasks } = useAsync(fetchTasks, [selectedLocationId], `tasks:${selectedLocationId}`);
+  const { data: allTasks, refetch: refetchTasks } = useAsync(fetchTasks, [selectedLocationId], `tasks:${selectedLocationId}`);
 
   if (status === 'loading' || status === 'idle') {
     return <div className="loading">Loading...</div>;
@@ -36,16 +36,17 @@ export function Dashboard() {
     );
   }
 
-  // Filter tasks that need attention
-  const overdueTasks = allTasks?.filter((t) => t.status === 'overdue') ?? [];
+  // Filter tasks that need attention (excluding suppressed tasks)
+  const overdueTasks = allTasks?.filter((t) => t.status === 'overdue' && !t.is_suppressed) ?? [];
 
-  // Get tasks coming up in the next 90 days (excluding overdue)
+  // Get tasks coming up in the next 90 days (excluding overdue and suppressed)
   const now = new Date();
   const ninetyDaysOut = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
 
   const upcomingTasks = (allTasks ?? [])
     .filter((t) => {
       if (t.status === 'overdue') return false;
+      if (t.is_suppressed) return false;
       if (!t.due_date) return false;
       const dueDate = new Date(t.due_date);
       return dueDate <= ninetyDaysOut;
@@ -88,7 +89,7 @@ export function Dashboard() {
           <h2>Overdue</h2>
           <div className="tasks-due-list">
             {overdueTasks.map((task) => (
-              <TaskDueRow key={task.id} task={task} />
+              <TaskDueRow key={task.id} task={task} onSnooze={refetchTasks} />
             ))}
           </div>
         </section>
@@ -99,7 +100,7 @@ export function Dashboard() {
         {upcomingTasks.length > 0 ? (
           <div className="tasks-due-list">
             {upcomingTasks.map((task) => (
-              <TaskDueRow key={task.id} task={task} />
+              <TaskDueRow key={task.id} task={task} onSnooze={refetchTasks} />
             ))}
           </div>
         ) : (
@@ -196,7 +197,38 @@ function ItemsByLocation({
   );
 }
 
-function TaskDueRow({ task }: { task: TaskWithStatus }) {
+function TaskDueRow({ task, onSnooze }: { task: TaskWithStatus; onSnooze: () => void }) {
+  const [showSnoozeMenu, setShowSnoozeMenu] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Close menu when clicking outside
+  useEffect(() => {
+    if (!showSnoozeMenu) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setShowSnoozeMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showSnoozeMenu]);
+
+  const handleSnooze = async (days: number) => {
+    setSnoozing(true);
+    try {
+      await snoozeTask(task.id, days);
+      invalidateCache('tasks');
+      invalidateCache('item-tasks');
+      onSnooze();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to snooze task');
+    } finally {
+      setSnoozing(false);
+      setShowSnoozeMenu(false);
+    }
+  };
+
   const dueText = task.due_date
     ? `Due ${new Date(task.due_date).toLocaleDateString()}`
     : task.due_usage
@@ -204,17 +236,36 @@ function TaskDueRow({ task }: { task: TaskWithStatus }) {
     : '';
 
   return (
-    <Link to={`/items/${task.item_id}`} className="task-due-row">
-      <div className="task-due-info">
+    <div className="task-due-row">
+      <Link to={`/items/${task.item_id}`} className="task-due-info">
         <StatusBadge status={task.status} />
         <span className="task-due-name">{task.name}</span>
         <span className="task-due-item">
           {!!task.item_is_personal && <span className="personal-icon">🔒</span>}
           {task.item_name}
         </span>
+      </Link>
+      <div className="task-due-actions">
+        <span className="task-due-date">{dueText}</span>
+        <div className="snooze-dropdown" ref={menuRef}>
+          <button
+            className="btn btn-small btn-secondary"
+            onClick={() => setShowSnoozeMenu(!showSnoozeMenu)}
+            disabled={snoozing}
+          >
+            {snoozing ? '...' : 'Snooze'}
+          </button>
+          {showSnoozeMenu && (
+            <div className="snooze-dropdown-menu">
+              <button onClick={() => handleSnooze(7)}>7 days</button>
+              <button onClick={() => handleSnooze(14)}>14 days</button>
+              <button onClick={() => handleSnooze(30)}>30 days</button>
+              <button onClick={() => handleSnooze(90)}>90 days</button>
+            </div>
+          )}
+        </div>
       </div>
-      <span className="task-due-date">{dueText}</span>
-    </Link>
+    </div>
   );
 }
 

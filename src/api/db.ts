@@ -434,6 +434,7 @@ export interface UpdateTaskInput {
   interval_usage_value?: number | null;
   interval_usage_unit?: string | null;
   due_date?: string | null;
+  suppressed_until?: string | null;
 }
 
 /**
@@ -536,6 +537,10 @@ export async function updateTask(
   if (data.due_date !== undefined) {
     updates.push('due_date = ?');
     values.push(data.due_date);
+  }
+  if (data.suppressed_until !== undefined) {
+    updates.push('suppressed_until = ?');
+    values.push(data.suppressed_until);
   }
 
   if (updates.length === 0) {

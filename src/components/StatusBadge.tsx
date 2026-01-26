@@ -14,6 +14,23 @@ const STATUS_CLASSES: Record<TaskStatus, string> = {
   never_completed: 'status-badge status-never',
 };
 
-export function StatusBadge({ status }: { status: TaskStatus }) {
-  return <span className={STATUS_CLASSES[status]}>{STATUS_LABELS[status]}</span>;
+interface StatusBadgeProps {
+  status: TaskStatus;
+  suppressed?: boolean;
+  suppressedUntil?: string | null;
+}
+
+export function StatusBadge({ status, suppressed, suppressedUntil }: StatusBadgeProps) {
+  const baseClass = STATUS_CLASSES[status];
+  const className = suppressed ? `${baseClass} status-suppressed` : baseClass;
+
+  const title = suppressed && suppressedUntil
+    ? `Suppressed until ${new Date(suppressedUntil).toLocaleDateString()}`
+    : undefined;
+
+  return (
+    <span className={className} title={title}>
+      {STATUS_LABELS[status]}
+    </span>
+  );
 }

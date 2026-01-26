@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAsync, invalidateCache } from '../lib/hooks';
 import {
@@ -21,6 +21,8 @@ import {
   deleteItemThumbnail,
   getItemThumbnailUrl,
   setBaseline,
+  snoozeTask,
+  unsnoozeTask,
   type TaskWithStatus,
   type ItemWithEffectiveReadings,
 } from '../lib/api';
@@ -1195,6 +1197,7 @@ function TaskRow({
   const [editTaskUrl, setEditTaskUrl] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
 
   // Set last done form state
   const [lastDoneDate, setLastDoneDate] = useState('');
@@ -1422,7 +1425,11 @@ function TaskRow({
               <strong className="task-name clickable" onClick={startEditing} title="Click to edit">
                 {task.name}
               </strong>
-              <StatusBadge status={task.status} />
+              <StatusBadge
+                status={task.status}
+                suppressed={task.is_suppressed}
+                suppressedUntil={task.suppressed_until}
+              />
             </div>
             {task.description ? (
               <p className="task-description clickable" onClick={startEditing} title="Click to edit">
@@ -1491,6 +1498,34 @@ function TaskRow({
         >
           {showHistory ? 'Hide History' : 'History'}
         </button>
+        {task.is_suppressed ? (
+          <button
+            className="btn btn-small btn-secondary"
+            onClick={async () => {
+              setSnoozing(true);
+              try {
+                await unsnoozeTask(task.id);
+                invalidateCache('tasks');
+                invalidateCache('item-tasks');
+                onTaskUpdated();
+              } catch (err) {
+                alert(err instanceof Error ? err.message : 'Failed to unsnooze task');
+              } finally {
+                setSnoozing(false);
+              }
+            }}
+            disabled={snoozing}
+          >
+            {snoozing ? '...' : 'Unsnooze'}
+          </button>
+        ) : task.status === 'overdue' ? (
+          <SnoozeDropdown
+            taskId={task.id}
+            onSnooze={onTaskUpdated}
+            snoozing={snoozing}
+            setSnoozing={setSnoozing}
+          />
+        ) : null}
         {!showCompletionForm && !(task.interval_type === 'once' && task.last_completion) && (
           <button
             className="btn btn-small btn-primary"
@@ -1627,6 +1662,67 @@ function TaskRow({
               ))}
             </ul>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SnoozeDropdown({
+  taskId,
+  onSnooze,
+  snoozing,
+  setSnoozing,
+}: {
+  taskId: string;
+  onSnooze: () => void;
+  snoozing: boolean;
+  setSnoozing: (v: boolean) => void;
+}) {
+  const [showMenu, setShowMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showMenu) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setShowMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showMenu]);
+
+  const handleSnooze = async (days: number) => {
+    setSnoozing(true);
+    try {
+      await snoozeTask(taskId, days);
+      invalidateCache('tasks');
+      invalidateCache('item-tasks');
+      onSnooze();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to snooze task');
+    } finally {
+      setSnoozing(false);
+      setShowMenu(false);
+    }
+  };
+
+  return (
+    <div className="snooze-dropdown" ref={menuRef}>
+      <button
+        className="btn btn-small btn-secondary"
+        onClick={() => setShowMenu(!showMenu)}
+        disabled={snoozing}
+      >
+        {snoozing ? '...' : 'Snooze'}
+      </button>
+      {showMenu && (
+        <div className="snooze-dropdown-menu">
+          <button onClick={() => handleSnooze(7)}>7 days</button>
+          <button onClick={() => handleSnooze(14)}>14 days</button>
+          <button onClick={() => handleSnooze(30)}>30 days</button>
+          <button onClick={() => handleSnooze(90)}>90 days</button>
         </div>
       )}
     </div>

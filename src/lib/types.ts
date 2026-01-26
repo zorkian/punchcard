@@ -75,6 +75,7 @@ export interface Task {
   interval_usage_value: number | null;
   interval_usage_unit: string | null;
   due_date: string | null;
+  suppressed_until: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
