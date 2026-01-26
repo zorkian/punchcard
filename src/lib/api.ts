@@ -167,6 +167,7 @@ export async function updateTask(
     name?: string;
     description?: string;
     url?: string | null;
+    due_date?: string | null;
   }
 ): Promise<Task> {
   const data = await fetchJSON<{ task: Task }>(`/tasks/${id}`, {

@@ -39,6 +39,25 @@ export function calculateTaskStatus(
     return { status: 'never_completed', due_date: null, due_usage: null };
   }
 
+  // Expiration tasks - status based purely on the due_date field
+  // The due_date is set manually and updated each time the task is completed
+  if (task.interval_type === 'expiration') {
+    if (!task.due_date) {
+      return { status: 'never_completed', due_date: null, due_usage: null };
+    }
+    const now = new Date();
+    const dueDate = new Date(task.due_date);
+    const dueSoonDate = new Date(dueDate);
+    dueSoonDate.setDate(dueSoonDate.getDate() - DUE_SOON_DAYS);
+
+    if (now > dueDate) {
+      return { status: 'overdue', due_date: task.due_date, due_usage: null };
+    } else if (now >= dueSoonDate) {
+      return { status: 'due_soon', due_date: task.due_date, due_usage: null };
+    }
+    return { status: 'ok', due_date: task.due_date, due_usage: null };
+  }
+
   // Never completed recurring tasks
   if (!lastCompletion) {
     return {

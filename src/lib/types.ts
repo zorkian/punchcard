@@ -86,7 +86,8 @@ export type IntervalType =
   | 'days'
   | 'usage'
   | 'calendar_or_usage'
-  | 'days_or_usage';
+  | 'days_or_usage'
+  | 'expiration';
 
 export interface TaskMetadata {
   task_id: string;

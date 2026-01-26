@@ -21,6 +21,7 @@ const VALID_INTERVAL_TYPES: IntervalType[] = [
   'usage',
   'calendar_or_usage',
   'days_or_usage',
+  'expiration',
 ];
 
 export function isValidCategory(category: string): category is ItemCategory {

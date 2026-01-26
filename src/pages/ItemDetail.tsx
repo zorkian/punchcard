@@ -1026,6 +1026,7 @@ function TasksSection({
               onChange={(e) => setIntervalType(e.target.value as IntervalType)}
             >
               <option value="once">One-time</option>
+              <option value="expiration">Expiration date</option>
               <option value="calendar">Calendar (months)</option>
               <option value="days">Days</option>
               <option value="usage">Usage-based</option>
@@ -1041,6 +1042,18 @@ function TasksSection({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
+              />
+            </div>
+          )}
+
+          {intervalType === 'expiration' && (
+            <div className="form-group">
+              <label>Expiration Date</label>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                required
               />
             </div>
           )}
@@ -1172,6 +1185,7 @@ function TaskRow({
   const [completedDate, setCompletedDate] = useState('');
   const [notes, setNotes] = useState('');
   const [meterReading, setMeterReading] = useState('');
+  const [newExpirationDate, setNewExpirationDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   // Edit form state
@@ -1204,6 +1218,7 @@ function TaskRow({
       setCompletedDate('');
       setNotes('');
       setMeterReading('');
+      setNewExpirationDate('');
     }
   }, [showCompletionForm]);
 
@@ -1295,10 +1310,19 @@ function TaskRow({
         meter_reading: meterReading ? parseFloat(meterReading) : undefined,
         meter_type: task.interval_usage_unit || undefined,
       });
+
+      // For expiration tasks, update the due_date with the new expiration
+      if (task.interval_type === 'expiration' && newExpirationDate) {
+        await updateTask(task.id, {
+          due_date: newExpirationDate,
+        });
+      }
+
       setOpenForm(null);
       setCompletedDate('');
       setNotes('');
       setMeterReading('');
+      setNewExpirationDate('');
       setCompletions(null); // Reset to refetch on next view
       onComplete();
     } catch (err) {
@@ -1489,6 +1513,17 @@ function TaskRow({
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
           />
+          {task.interval_type === 'expiration' && (
+            <div className="completion-date-field">
+              <label>New expiration date</label>
+              <input
+                type="date"
+                value={newExpirationDate}
+                onChange={(e) => setNewExpirationDate(e.target.value)}
+                required
+              />
+            </div>
+          )}
           <div className="form-buttons">
             <button
               type="button"
@@ -1584,6 +1619,10 @@ function formatInterval(task: TaskWithStatus): string {
 
   if (task.interval_type === 'once') {
     return 'One-time';
+  }
+
+  if (task.interval_type === 'expiration') {
+    return 'Expiration';
   }
 
   // Only show calendar months for calendar-based interval types
