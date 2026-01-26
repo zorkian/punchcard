@@ -1,30 +1,37 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { useAsync, invalidateCache } from '../lib/hooks';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getItems, getItemTasks, getAllTasks, getLocations, getItemThumbnailUrl, snoozeTask, type TaskWithStatus } from '../lib/api';
 import { StatusBadge } from '../components/StatusBadge';
 import type { Item, Location } from '../lib/types';
 
 export function Dashboard() {
   const [selectedLocationId, setSelectedLocationId] = useState<string>('');
-  const { data: locations } = useAsync(getLocations, [], 'locations');
-  const { data: items, status, error } = useAsync(getItems, [], 'items');
 
-  const fetchTasks = useCallback(
-    () => getAllTasks(selectedLocationId ? { locationId: selectedLocationId } : undefined),
-    [selectedLocationId]
-  );
-  const { data: allTasks, refetch: refetchTasks } = useAsync(fetchTasks, [selectedLocationId], `tasks:${selectedLocationId}`);
+  const { data: locations } = useQuery({
+    queryKey: ['locations'],
+    queryFn: getLocations,
+  });
 
-  if (status === 'loading' || status === 'idle') {
+  const { data: items, isLoading, error } = useQuery({
+    queryKey: ['items'],
+    queryFn: getItems,
+  });
+
+  const { data: allTasks } = useQuery({
+    queryKey: ['tasks', { locationId: selectedLocationId || null }],
+    queryFn: () => getAllTasks(selectedLocationId ? { locationId: selectedLocationId } : undefined),
+  });
+
+  if (isLoading) {
     return <div className="loading">Loading...</div>;
   }
 
-  if (status === 'error') {
+  if (error) {
     return <div className="error">Error: {error.message}</div>;
   }
 
-  if (items.length === 0) {
+  if (!items || items.length === 0) {
     return (
       <div className="empty-state">
         <h2>No items yet</h2>
@@ -89,7 +96,7 @@ export function Dashboard() {
           <h2>Overdue</h2>
           <div className="tasks-due-list">
             {overdueTasks.map((task) => (
-              <TaskDueRow key={task.id} task={task} onSnooze={refetchTasks} />
+              <TaskDueRow key={task.id} task={task} />
             ))}
           </div>
         </section>
@@ -100,7 +107,7 @@ export function Dashboard() {
         {upcomingTasks.length > 0 ? (
           <div className="tasks-due-list">
             {upcomingTasks.map((task) => (
-              <TaskDueRow key={task.id} task={task} onSnooze={refetchTasks} />
+              <TaskDueRow key={task.id} task={task} />
             ))}
           </div>
         ) : (
@@ -125,7 +132,7 @@ function ItemsByLocation({
   selectedLocationId,
 }: {
   items: Item[];
-  locations: Location[] | null;
+  locations: Location[] | null | undefined;
   selectedLocationId: string;
 }) {
   // Group items by location
@@ -197,10 +204,23 @@ function ItemsByLocation({
   );
 }
 
-function TaskDueRow({ task, onSnooze }: { task: TaskWithStatus; onSnooze: () => void }) {
+function TaskDueRow({ task }: { task: TaskWithStatus }) {
   const [showSnoozeMenu, setShowSnoozeMenu] = useState(false);
-  const [snoozing, setSnoozing] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
+
+  const snoozeMutation = useMutation({
+    mutationFn: (days: number) => snoozeTask(task.id, days),
+    onSuccess: () => {
+      // Invalidate all task-related queries
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['item-tasks'] });
+      setShowSnoozeMenu(false);
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to snooze task');
+    },
+  });
 
   // Close menu when clicking outside
   useEffect(() => {
@@ -213,21 +233,6 @@ function TaskDueRow({ task, onSnooze }: { task: TaskWithStatus; onSnooze: () => 
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showSnoozeMenu]);
-
-  const handleSnooze = async (days: number) => {
-    setSnoozing(true);
-    try {
-      await snoozeTask(task.id, days);
-      invalidateCache('tasks');
-      invalidateCache('item-tasks');
-      onSnooze();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to snooze task');
-    } finally {
-      setSnoozing(false);
-      setShowSnoozeMenu(false);
-    }
-  };
 
   const dueText = task.due_date
     ? `Due ${new Date(task.due_date).toLocaleDateString()}`
@@ -251,16 +256,16 @@ function TaskDueRow({ task, onSnooze }: { task: TaskWithStatus; onSnooze: () => 
           <button
             className="btn btn-small btn-secondary"
             onClick={() => setShowSnoozeMenu(!showSnoozeMenu)}
-            disabled={snoozing}
+            disabled={snoozeMutation.isPending}
           >
-            {snoozing ? '...' : 'Snooze'}
+            {snoozeMutation.isPending ? '...' : 'Snooze'}
           </button>
           {showSnoozeMenu && (
             <div className="snooze-dropdown-menu">
-              <button onClick={() => handleSnooze(7)}>7 days</button>
-              <button onClick={() => handleSnooze(14)}>14 days</button>
-              <button onClick={() => handleSnooze(30)}>30 days</button>
-              <button onClick={() => handleSnooze(90)}>90 days</button>
+              <button onClick={() => snoozeMutation.mutate(7)}>7 days</button>
+              <button onClick={() => snoozeMutation.mutate(14)}>14 days</button>
+              <button onClick={() => snoozeMutation.mutate(30)}>30 days</button>
+              <button onClick={() => snoozeMutation.mutate(90)}>90 days</button>
             </div>
           )}
         </div>
@@ -271,10 +276,13 @@ function TaskDueRow({ task, onSnooze }: { task: TaskWithStatus; onSnooze: () => 
 
 function ItemCard({ item }: { item: Item }) {
   // Include tasks from child items to cascade status up
-  const { data: tasks } = useAsync(() => getItemTasks(item.id, { tree: true }), [item.id], `item-tasks:${item.id}`);
+  const { data: tasks } = useQuery({
+    queryKey: ['item-tasks', item.id, { tree: true }],
+    queryFn: () => getItemTasks(item.id, { tree: true }),
+  });
 
-  const overdueCount = tasks?.filter((t) => t.status === 'overdue').length ?? 0;
-  const dueSoonCount = tasks?.filter((t) => t.status === 'due_soon').length ?? 0;
+  const overdueCount = tasks?.filter((t) => t.status === 'overdue' && !t.is_suppressed).length ?? 0;
+  const dueSoonCount = tasks?.filter((t) => t.status === 'due_soon' && !t.is_suppressed).length ?? 0;
 
   return (
     <Link to={`/items/${item.id}`} className="item-card">

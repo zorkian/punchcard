@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useAsync, invalidateCache } from '../lib/hooks';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   getItemWithReadings,
   getItemTasks,
@@ -24,7 +24,6 @@ import {
   snoozeTask,
   unsnoozeTask,
   type TaskWithStatus,
-  type ItemWithEffectiveReadings,
 } from '../lib/api';
 import type { Completion, Reading, EffectiveReading, Item, ItemCategory, IntervalType } from '../lib/types';
 import { StatusBadge } from '../components/StatusBadge';
@@ -44,30 +43,45 @@ type OpenForm =
 export function ItemDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { data: itemData, status, error, refetch: refetchItem } = useAsync(
-    () => getItemWithReadings(id!),
-    [id]
-  );
+  const queryClient = useQueryClient();
+
+  const { data: itemData, isLoading, error } = useQuery({
+    queryKey: ['item', id],
+    queryFn: () => getItemWithReadings(id!),
+    enabled: !!id,
+  });
   const item = itemData?.item ?? null;
   const effectiveReadings = itemData?.effective_readings ?? null;
-  const {
-    data: tasks,
-    refetch: refetchTasks,
-  } = useAsync(() => getItemTasks(id!), [id]);
-  const {
-    data: children,
-    refetch: refetchChildren,
-  } = useAsync(() => getItemChildren(id!), [id]);
-  const {
-    data: readings,
-    refetch: refetchReadings,
-  } = useAsync(() => getItemReadings(id!), [id]);
-  const { data: parentData } = useAsync(
-    () => (item?.parent_id ? getItemWithReadings(item.parent_id) : Promise.resolve(null)),
-    [item?.parent_id]
-  );
+
+  const { data: tasks } = useQuery({
+    queryKey: ['item-tasks', id],
+    queryFn: () => getItemTasks(id!),
+    enabled: !!id,
+  });
+
+  const { data: children } = useQuery({
+    queryKey: ['item-children', id],
+    queryFn: () => getItemChildren(id!),
+    enabled: !!id,
+  });
+
+  const { data: readings } = useQuery({
+    queryKey: ['item-readings', id],
+    queryFn: () => getItemReadings(id!),
+    enabled: !!id,
+  });
+
+  const { data: parentData } = useQuery({
+    queryKey: ['item', item?.parent_id],
+    queryFn: () => getItemWithReadings(item!.parent_id!),
+    enabled: !!item?.parent_id,
+  });
   const parent = parentData?.item ?? null;
-  const { data: locations, refetch: refetchLocations } = useAsync(getLocations, []);
+
+  const { data: locations } = useQuery({
+    queryKey: ['locations'],
+    queryFn: getLocations,
+  });
 
   // Single state for which form is open
   const [openForm, setOpenForm] = useState<OpenForm>(null);
@@ -80,9 +94,6 @@ export function ItemDetail() {
   const [editIsPersonal, setEditIsPersonal] = useState(false);
   const [showNewLocation, setShowNewLocation] = useState(false);
   const [newLocationName, setNewLocationName] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [uploadingThumbnail, setUploadingThumbnail] = useState(false);
 
   // Reset state when navigating to a different item
   useEffect(() => {
@@ -96,10 +107,66 @@ export function ItemDetail() {
     setNewLocationName('');
   }, [id]);
 
-  const handleReadingAdded = () => {
-    refetchReadings();
-    refetchTasks(); // Task status may have changed
-  };
+  // Mutations
+  const createLocationMutation = useMutation({
+    mutationFn: (name: string) => createLocation(name),
+    onSuccess: (location) => {
+      queryClient.invalidateQueries({ queryKey: ['locations'] });
+      setEditLocationId(location.id);
+      setNewLocationName('');
+      setShowNewLocation(false);
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to create location');
+    },
+  });
+
+  const updateItemMutation = useMutation({
+    mutationFn: (data: Parameters<typeof updateItem>[1]) => updateItem(item!.id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['item', id] });
+      queryClient.invalidateQueries({ queryKey: ['items'] });
+      setOpenForm(null);
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to update item');
+    },
+  });
+
+  const deleteItemMutation = useMutation({
+    mutationFn: () => deleteItem(item!.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['items'] });
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      setOpenForm(null);
+      navigate(parent ? `/items/${parent.id}` : '/');
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to delete item');
+    },
+  });
+
+  const uploadThumbnailMutation = useMutation({
+    mutationFn: (file: File) => uploadItemThumbnail(item!.id, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['item', id] });
+      queryClient.invalidateQueries({ queryKey: ['items'] });
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to upload thumbnail');
+    },
+  });
+
+  const deleteThumbnailMutation = useMutation({
+    mutationFn: () => deleteItemThumbnail(item!.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['item', id] });
+      queryClient.invalidateQueries({ queryKey: ['items'] });
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to remove thumbnail');
+    },
+  });
 
   const startEditing = () => {
     if (!item) return;
@@ -122,100 +189,50 @@ export function ItemDetail() {
     setNewLocationName('');
   };
 
-  const handleAddLocation = async () => {
+  const handleAddLocation = () => {
     if (!newLocationName.trim()) return;
-    try {
-      const location = await createLocation(newLocationName.trim());
-      await refetchLocations();
-      setEditLocationId(location.id);
-      setNewLocationName('');
-      setShowNewLocation(false);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to create location');
-    }
+    createLocationMutation.mutate(newLocationName.trim());
   };
 
-  const saveEditing = async () => {
+  const saveEditing = () => {
     if (!item || !editName.trim()) return;
-
-    setSaving(true);
-    try {
-      await updateItem(item.id, {
-        name: editName.trim(),
-        description: editDescription.trim() || undefined,
-        url: editUrl.trim() || null,
-        // Only update location and is_personal for top-level items
-        ...(!item.parent_id && {
-          location_id: editLocationId || null,
-          is_personal: editIsPersonal,
-        }),
-      });
-      setOpenForm(null);
-      refetchItem();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to update item');
-    } finally {
-      setSaving(false);
-    }
+    updateItemMutation.mutate({
+      name: editName.trim(),
+      description: editDescription.trim() || undefined,
+      url: editUrl.trim() || null,
+      ...(!item.parent_id && {
+        location_id: editLocationId || null,
+        is_personal: editIsPersonal,
+      }),
+    });
   };
 
-  const handleDeleteItem = async () => {
+  const handleDeleteItem = () => {
     if (!item) return;
-
     const confirmed = window.confirm(
       `Are you sure you want to delete "${item.name}"?\n\nThis will also delete all tasks, completions, and child items.`
     );
     if (!confirmed) return;
-
-    setDeleting(true);
-    try {
-      await deleteItem(item.id);
-      invalidateCache(); // Clear all caches when item deleted
-      setOpenForm(null);
-      navigate(parent ? `/items/${parent.id}` : '/');
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to delete item');
-      setDeleting(false);
-    }
+    deleteItemMutation.mutate();
   };
 
-  const handleThumbnailUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleThumbnailUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !item) return;
-
-    // Reset input so same file can be selected again
     e.target.value = '';
-
-    setUploadingThumbnail(true);
-    try {
-      await uploadItemThumbnail(item.id, file);
-      refetchItem();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to upload thumbnail');
-    } finally {
-      setUploadingThumbnail(false);
-    }
+    uploadThumbnailMutation.mutate(file);
   };
 
-  const handleDeleteThumbnail = async () => {
+  const handleDeleteThumbnail = () => {
     if (!item) return;
-
-    setUploadingThumbnail(true);
-    try {
-      await deleteItemThumbnail(item.id);
-      refetchItem();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to remove thumbnail');
-    } finally {
-      setUploadingThumbnail(false);
-    }
+    deleteThumbnailMutation.mutate();
   };
 
-  if (status === 'loading' || status === 'idle') {
+  if (isLoading) {
     return <div className="loading">Loading...</div>;
   }
 
-  if (status === 'error') {
+  if (error) {
     return <div className="error">Error: {error.message}</div>;
   }
 
@@ -224,6 +241,9 @@ export function ItemDetail() {
   }
 
   const isEditingItem = openForm?.type === 'item-edit';
+  const isSaving = updateItemMutation.isPending;
+  const isDeleting = deleteItemMutation.isPending;
+  const isUploadingThumbnail = uploadThumbnailMutation.isPending || deleteThumbnailMutation.isPending;
 
   return (
     <div>
@@ -303,9 +323,9 @@ export function ItemDetail() {
                       type="button"
                       className="btn btn-small btn-primary"
                       onClick={handleAddLocation}
-                      disabled={!newLocationName.trim()}
+                      disabled={!newLocationName.trim() || createLocationMutation.isPending}
                     >
-                      Add
+                      {createLocationMutation.isPending ? '...' : 'Add'}
                     </button>
                     <button
                       type="button"
@@ -335,23 +355,23 @@ export function ItemDetail() {
               <button
                 className="btn btn-primary btn-small"
                 onClick={saveEditing}
-                disabled={saving || !editName.trim()}
+                disabled={isSaving || !editName.trim()}
               >
-                {saving ? 'Saving...' : 'Save'}
+                {isSaving ? 'Saving...' : 'Save'}
               </button>
               <button
                 className="btn btn-secondary btn-small"
                 onClick={cancelEditing}
-                disabled={saving}
+                disabled={isSaving}
               >
                 Cancel
               </button>
               <button
                 className="btn btn-small btn-danger btn-delete"
                 onClick={handleDeleteItem}
-                disabled={saving || deleting}
+                disabled={isSaving || isDeleting}
               >
-                {deleting ? 'Deleting...' : 'Delete'}
+                {isDeleting ? 'Deleting...' : 'Delete'}
               </button>
             </div>
           </div>
@@ -395,19 +415,19 @@ export function ItemDetail() {
                   <img src={getItemThumbnailUrl(item.id, { w: 240, h: 240 })} alt="" />
                   <div className="thumbnail-actions">
                     <label className="btn btn-small btn-secondary thumbnail-btn">
-                      {uploadingThumbnail ? '...' : 'Change'}
+                      {isUploadingThumbnail ? '...' : 'Change'}
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/gif,image/webp"
                         onChange={handleThumbnailUpload}
-                        disabled={uploadingThumbnail}
+                        disabled={isUploadingThumbnail}
                         hidden
                       />
                     </label>
                     <button
                       className="btn btn-small btn-secondary thumbnail-btn"
                       onClick={handleDeleteThumbnail}
-                      disabled={uploadingThumbnail}
+                      disabled={isUploadingThumbnail}
                     >
                       Remove
                     </button>
@@ -415,7 +435,7 @@ export function ItemDetail() {
                 </div>
               ) : (
                 <label className="item-thumbnail-placeholder">
-                  {uploadingThumbnail ? (
+                  {isUploadingThumbnail ? (
                     <span>Uploading...</span>
                   ) : (
                     <>
@@ -427,7 +447,7 @@ export function ItemDetail() {
                     type="file"
                     accept="image/jpeg,image/png,image/gif,image/webp"
                     onChange={handleThumbnailUpload}
-                    disabled={uploadingThumbnail}
+                    disabled={isUploadingThumbnail}
                     hidden
                   />
                 </label>
@@ -441,29 +461,24 @@ export function ItemDetail() {
         itemId={id!}
         item={item}
         parent={parent}
-        readings={readings}
+        readings={readings ?? null}
         effectiveReadings={effectiveReadings}
-        onReadingAdded={handleReadingAdded}
-        onBaselineSet={() => { refetchItem(); refetchTasks(); }}
         openForm={openForm}
         setOpenForm={setOpenForm}
       />
 
       <ChildrenSection
         parentId={id!}
-        children={children}
-        onChildAdded={refetchChildren}
+        children={children ?? null}
         openForm={openForm}
         setOpenForm={setOpenForm}
       />
 
       <TasksSection
         itemId={id!}
-        tasks={tasks}
-        readings={readings}
+        tasks={tasks ?? null}
+        readings={readings ?? null}
         effectiveReadings={effectiveReadings}
-        onTaskAdded={refetchTasks}
-        onComplete={() => { refetchTasks(); refetchReadings(); refetchItem(); }}
         openForm={openForm}
         setOpenForm={setOpenForm}
       />
@@ -477,8 +492,6 @@ function ReadingsSection({
   parent,
   readings,
   effectiveReadings,
-  onReadingAdded,
-  onBaselineSet,
   openForm,
   setOpenForm,
 }: {
@@ -487,24 +500,19 @@ function ReadingsSection({
   parent: Item | null;
   readings: Reading[] | null;
   effectiveReadings: EffectiveReading[] | null;
-  onReadingAdded: () => void;
-  onBaselineSet: () => void;
   openForm: OpenForm;
   setOpenForm: (form: OpenForm) => void;
 }) {
+  const queryClient = useQueryClient();
   const [value, setValue] = useState('');
   const [newMeterType, setNewMeterType] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const isNewForm = openForm?.type === 'reading-new';
   const editingType = openForm?.type === 'reading-edit' ? openForm.meterType : null;
 
-  // Determine if this is a child item
   const isChildItem = !!item?.parent_id;
-  // Check if any effective reading has SMOH (indicates aircraft hierarchy)
   const hasSmoh = effectiveReadings?.some((r) => r.smoh !== null) ?? false;
 
-  // Reset local state when form closes
   useEffect(() => {
     if (!isNewForm && !editingType) {
       setValue('');
@@ -512,44 +520,46 @@ function ReadingsSection({
     }
   }, [isNewForm, editingType]);
 
-  const handleSubmit = async (e: React.FormEvent, meterType: string) => {
-    e.preventDefault();
-    if (!meterType || !value) return;
-
-    setSubmitting(true);
-    try {
-      await createReading(itemId, {
-        meter_type: meterType,
-        value: parseFloat(value),
-      });
+  const createReadingMutation = useMutation({
+    mutationFn: (data: { meter_type: string; value: number }) => createReading(itemId, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['item-readings', itemId] });
+      queryClient.invalidateQueries({ queryKey: ['item-tasks', itemId] });
+      queryClient.invalidateQueries({ queryKey: ['item', itemId] });
       setValue('');
       setNewMeterType('');
       setOpenForm(null);
-      onReadingAdded();
-    } catch (err) {
+    },
+    onError: (err) => {
       alert(err instanceof Error ? err.message : 'Failed to save reading');
-    } finally {
-      setSubmitting(false);
-    }
+    },
+  });
+
+  const setBaselineMutation = useMutation({
+    mutationFn: (data: { meterType: string; value?: number }) => setBaseline(itemId, data.meterType, data.value),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['item', itemId] });
+      queryClient.invalidateQueries({ queryKey: ['item-tasks', itemId] });
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to update baseline');
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent, meterType: string) => {
+    e.preventDefault();
+    if (!meterType || !value) return;
+    createReadingMutation.mutate({ meter_type: meterType, value: parseFloat(value) });
   };
 
-  const handleRecordOverhaul = async (meterType: string) => {
+  const handleRecordOverhaul = (meterType: string) => {
     if (!window.confirm(`Record overhaul for ${meterType}? This will reset the SMOH to 0.`)) {
       return;
     }
-
-    setSubmitting(true);
-    try {
-      await setBaseline(itemId, meterType);
-      onBaselineSet();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to record overhaul');
-    } finally {
-      setSubmitting(false);
-    }
+    setBaselineMutation.mutate({ meterType });
   };
 
-  const handleAdjustBaseline = async (meterType: string, currentBaseline: number | null) => {
+  const handleAdjustBaseline = (meterType: string, currentBaseline: number | null) => {
     const newValue = window.prompt(
       `Adjust baseline for ${meterType}:`,
       (currentBaseline ?? 0).toString()
@@ -561,16 +571,7 @@ function ReadingsSection({
       alert('Please enter a valid number');
       return;
     }
-
-    setSubmitting(true);
-    try {
-      await setBaseline(itemId, meterType, parsed);
-      onBaselineSet();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to adjust baseline');
-    } finally {
-      setSubmitting(false);
-    }
+    setBaselineMutation.mutate({ meterType, value: parsed });
   };
 
   const startEditing = (type: string, currentValue: number) => {
@@ -584,9 +585,7 @@ function ReadingsSection({
     setNewMeterType('');
   };
 
-  // Child item with effective readings (inherited from parent)
   if (isChildItem && effectiveReadings) {
-    // For the header actions, use the first meter type (usually just one anyway)
     const primaryMeterType = effectiveReadings[0]?.meter_type;
     const primaryBaseline = effectiveReadings[0]?.baseline;
 
@@ -599,14 +598,14 @@ function ReadingsSection({
               <button
                 className="btn btn-small btn-secondary"
                 onClick={() => handleRecordOverhaul(primaryMeterType)}
-                disabled={submitting}
+                disabled={setBaselineMutation.isPending}
               >
                 Record Overhaul
               </button>
               <button
                 className="btn btn-small btn-link"
                 onClick={() => handleAdjustBaseline(primaryMeterType, primaryBaseline)}
-                disabled={submitting}
+                disabled={setBaselineMutation.isPending}
                 title={`Current baseline: ${primaryBaseline ?? 0}`}
               >
                 Adjust
@@ -633,7 +632,6 @@ function ReadingsSection({
                 </div>
               </div>
             ))}
-            {/* Show parent's total hours for context */}
             {hasSmoh && effectiveReadings.map((r) => (
               <div key={`parent-${r.meter_type}`} className="reading-card reading-card-muted">
                 <div className="reading-value">
@@ -657,7 +655,6 @@ function ReadingsSection({
     );
   }
 
-  // Top-level item: show direct readings with edit capability
   return (
     <section className="section readings-section">
       <div className="section-header">
@@ -694,9 +691,9 @@ function ReadingsSection({
                   <button
                     type="submit"
                     className="btn btn-small btn-primary"
-                    disabled={submitting}
+                    disabled={createReadingMutation.isPending}
                   >
-                    {submitting ? '...' : 'Save'}
+                    {createReadingMutation.isPending ? '...' : 'Save'}
                   </button>
                 </form>
               ) : (
@@ -741,9 +738,9 @@ function ReadingsSection({
             <button
               type="submit"
               className="btn btn-small btn-primary"
-              disabled={submitting}
+              disabled={createReadingMutation.isPending}
             >
-              {submitting ? 'Saving...' : 'Save'}
+              {createReadingMutation.isPending ? 'Saving...' : 'Save'}
             </button>
           </div>
         </form>
@@ -755,24 +752,21 @@ function ReadingsSection({
 function ChildrenSection({
   parentId,
   children,
-  onChildAdded,
   openForm,
   setOpenForm,
 }: {
   parentId: string;
   children: Item[] | null;
-  onChildAdded: () => void;
   openForm: OpenForm;
   setOpenForm: (form: OpenForm) => void;
 }) {
+  const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [category, setCategory] = useState<ItemCategory>('equipment');
   const [description, setDescription] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const showForm = openForm?.type === 'child-add';
 
-  // Reset local state when form closes
   useEffect(() => {
     if (!showForm) {
       setName('');
@@ -781,35 +775,31 @@ function ChildrenSection({
     }
   }, [showForm]);
 
-  const categories: ItemCategory[] = [
-    'engine',
-    'prop',
-    'equipment',
-    'other',
-  ];
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name) return;
-
-    setSubmitting(true);
-    try {
-      await createItem({
-        name,
-        category,
-        description: description || undefined,
-        parent_id: parentId,
-      });
+  const createChildMutation = useMutation({
+    mutationFn: () => createItem({
+      name,
+      category,
+      description: description || undefined,
+      parent_id: parentId,
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['item-children', parentId] });
       setName('');
       setCategory('equipment');
       setDescription('');
       setOpenForm(null);
-      onChildAdded();
-    } catch (err) {
+    },
+    onError: (err) => {
       alert(err instanceof Error ? err.message : 'Failed to add component');
-    } finally {
-      setSubmitting(false);
-    }
+    },
+  });
+
+  const categories: ItemCategory[] = ['engine', 'prop', 'equipment', 'other'];
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name) return;
+    createChildMutation.mutate();
   };
 
   return (
@@ -859,9 +849,9 @@ function ChildrenSection({
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={submitting}
+            disabled={createChildMutation.isPending}
           >
-            {submitting ? 'Adding...' : 'Add Component'}
+            {createChildMutation.isPending ? 'Adding...' : 'Add Component'}
           </button>
         </form>
       )}
@@ -880,11 +870,13 @@ function ChildrenSection({
 }
 
 function ChildItem({ child }: { child: Item }) {
-  // Fetch tasks including descendants to show cascaded status
-  const { data: tasks } = useAsync(() => getItemTasks(child.id, { tree: true }), [child.id]);
+  const { data: tasks } = useQuery({
+    queryKey: ['item-tasks', child.id, { tree: true }],
+    queryFn: () => getItemTasks(child.id, { tree: true }),
+  });
 
-  const hasOverdue = tasks?.some((t) => t.status === 'overdue') ?? false;
-  const hasDueSoon = tasks?.some((t) => t.status === 'due_soon') ?? false;
+  const hasOverdue = tasks?.some((t) => t.status === 'overdue' && !t.is_suppressed) ?? false;
+  const hasDueSoon = tasks?.some((t) => t.status === 'due_soon' && !t.is_suppressed) ?? false;
 
   return (
     <Link to={`/items/${child.id}`} className="child-item">
@@ -901,8 +893,6 @@ function TasksSection({
   tasks,
   readings,
   effectiveReadings,
-  onTaskAdded,
-  onComplete,
   openForm,
   setOpenForm,
 }: {
@@ -910,11 +900,10 @@ function TasksSection({
   tasks: TaskWithStatus[] | null;
   readings: Reading[] | null;
   effectiveReadings: EffectiveReading[] | null;
-  onTaskAdded: () => void;
-  onComplete: () => void;
   openForm: OpenForm;
   setOpenForm: (form: OpenForm) => void;
 }) {
+  const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [taskUrl, setTaskUrl] = useState('');
@@ -924,11 +913,9 @@ function TasksSection({
   const [intervalUsageValue, setIntervalUsageValue] = useState('');
   const [intervalUsageUnit, setIntervalUsageUnit] = useState('hours');
   const [dueDate, setDueDate] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const showForm = openForm?.type === 'task-add';
 
-  // Reset local state when form closes
   useEffect(() => {
     if (!showForm) {
       setName('');
@@ -943,23 +930,21 @@ function TasksSection({
     }
   }, [showForm]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name) return;
-
-    setSubmitting(true);
-    try {
-      await createTask(itemId, {
-        name,
-        description: description || undefined,
-        url: taskUrl || undefined,
-        interval_type: intervalType,
-        interval_months: intervalMonths ? parseInt(intervalMonths) : undefined,
-        interval_days: intervalDays ? parseInt(intervalDays) : undefined,
-        interval_usage_value: intervalUsageValue ? parseFloat(intervalUsageValue) : undefined,
-        interval_usage_unit: intervalUsageValue ? intervalUsageUnit : undefined,
-        due_date: dueDate || undefined,
-      });
+  const createTaskMutation = useMutation({
+    mutationFn: () => createTask(itemId, {
+      name,
+      description: description || undefined,
+      url: taskUrl || undefined,
+      interval_type: intervalType,
+      interval_months: intervalMonths ? parseInt(intervalMonths) : undefined,
+      interval_days: intervalDays ? parseInt(intervalDays) : undefined,
+      interval_usage_value: intervalUsageValue ? parseFloat(intervalUsageValue) : undefined,
+      interval_usage_unit: intervalUsageValue ? intervalUsageUnit : undefined,
+      due_date: dueDate || undefined,
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['item-tasks', itemId] });
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
       setName('');
       setDescription('');
       setTaskUrl('');
@@ -970,12 +955,16 @@ function TasksSection({
       setIntervalUsageUnit('hours');
       setDueDate('');
       setOpenForm(null);
-      onTaskAdded();
-    } catch (err) {
+    },
+    onError: (err) => {
       alert(err instanceof Error ? err.message : 'Failed to add task');
-    } finally {
-      setSubmitting(false);
-    }
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name) return;
+    createTaskMutation.mutate();
   };
 
   const showCalendarFields = ['calendar', 'calendar_or_usage'].includes(intervalType);
@@ -1115,9 +1104,9 @@ function TasksSection({
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={submitting}
+            disabled={createTaskMutation.isPending}
           >
-            {submitting ? 'Adding...' : 'Add Task'}
+            {createTaskMutation.isPending ? 'Adding...' : 'Add Task'}
           </button>
         </form>
       )}
@@ -1130,8 +1119,6 @@ function TasksSection({
               task={task}
               readings={readings}
               effectiveReadings={effectiveReadings}
-              onComplete={onComplete}
-              onTaskUpdated={onTaskAdded}
               openForm={openForm}
               setOpenForm={setOpenForm}
             />
@@ -1148,33 +1135,25 @@ function TaskRow({
   task,
   readings,
   effectiveReadings,
-  onComplete,
-  onTaskUpdated,
   openForm,
   setOpenForm,
 }: {
   task: TaskWithStatus;
   readings: Reading[] | null;
   effectiveReadings: EffectiveReading[] | null;
-  onComplete: () => void;
-  onTaskUpdated: () => void;
   openForm: OpenForm;
   setOpenForm: (form: OpenForm) => void;
 }) {
-  // Get current reading for this task's usage unit
-  // Always use parent hours for completions (not SMOH), because:
-  // - SMOH resets on overhaul but we need to track real elapsed time
-  // - Task status compares against parent hours
+  const queryClient = useQueryClient();
+
   let currentReading: number | undefined;
   if (task.interval_usage_unit) {
     const effectiveReading = effectiveReadings?.find(
       (r) => r.meter_type === task.interval_usage_unit
     );
     if (effectiveReading) {
-      // Always use parent value for completion recording
       currentReading = effectiveReading.parent_value;
     } else {
-      // Fall back to direct readings (for top-level items)
       currentReading = readings?.find(
         (r) => r.meter_type === task.interval_usage_unit
       )?.value;
@@ -1184,31 +1163,22 @@ function TaskRow({
   const [showHistory, setShowHistory] = useState(false);
   const [completions, setCompletions] = useState<Completion[] | null>(null);
 
-  // Completion form state
   const [completedDate, setCompletedDate] = useState('');
   const [notes, setNotes] = useState('');
   const [meterReading, setMeterReading] = useState('');
   const [newExpirationDate, setNewExpirationDate] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
-  // Edit form state
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editTaskUrl, setEditTaskUrl] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [snoozing, setSnoozing] = useState(false);
 
-  // Set last done form state
   const [lastDoneDate, setLastDoneDate] = useState('');
   const [lastDoneMeterReading, setLastDoneMeterReading] = useState('');
 
-  // Derive form visibility from openForm state
   const isEditing = openForm?.type === 'task-edit' && openForm.taskId === task.id;
   const showCompletionForm = openForm?.type === 'task-complete' && openForm.taskId === task.id;
   const showSetLastDone = openForm?.type === 'task-set-last-done' && openForm.taskId === task.id;
 
-  // Reset local state when forms close
   useEffect(() => {
     if (!isEditing) {
       setEditName('');
@@ -1233,6 +1203,66 @@ function TaskRow({
     }
   }, [showSetLastDone]);
 
+  const invalidateTaskQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['item-tasks'] });
+    queryClient.invalidateQueries({ queryKey: ['tasks'] });
+  };
+
+  const updateTaskMutation = useMutation({
+    mutationFn: (data: Parameters<typeof updateTask>[1]) => updateTask(task.id, data),
+    onSuccess: () => {
+      invalidateTaskQueries();
+      setOpenForm(null);
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to update task');
+    },
+  });
+
+  const deleteTaskMutation = useMutation({
+    mutationFn: () => deleteTask(task.id),
+    onSuccess: () => {
+      invalidateTaskQueries();
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to delete task');
+    },
+  });
+
+  const createCompletionMutation = useMutation({
+    mutationFn: (data: Parameters<typeof createCompletion>[1]) => createCompletion(task.id, data),
+    onSuccess: () => {
+      invalidateTaskQueries();
+      queryClient.invalidateQueries({ queryKey: ['item-readings'] });
+      queryClient.invalidateQueries({ queryKey: ['item'] });
+      setOpenForm(null);
+      setCompletions(null);
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to log completion');
+    },
+  });
+
+  const snoozeMutation = useMutation({
+    mutationFn: (days: number) => snoozeTask(task.id, days),
+    onSuccess: () => {
+      invalidateTaskQueries();
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to snooze task');
+    },
+  });
+
+  const unsnoozeMutation = useMutation({
+    mutationFn: () => unsnoozeTask(task.id),
+    onSuccess: () => {
+      invalidateTaskQueries();
+    },
+    onError: (err) => {
+      alert(err instanceof Error ? err.message : 'Failed to unsnooze task');
+    },
+  });
+
   const startEditing = () => {
     setEditName(task.name);
     setEditDescription(task.description || '');
@@ -1247,41 +1277,21 @@ function TaskRow({
     setEditTaskUrl('');
   };
 
-  const saveEditing = async () => {
+  const saveEditing = () => {
     if (!editName.trim()) return;
-
-    setSaving(true);
-    try {
-      await updateTask(task.id, {
-        name: editName.trim(),
-        description: editDescription.trim() || undefined,
-        url: editTaskUrl.trim() || null,
-      });
-      setOpenForm(null);
-      onTaskUpdated();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to update task');
-    } finally {
-      setSaving(false);
-    }
+    updateTaskMutation.mutate({
+      name: editName.trim(),
+      description: editDescription.trim() || undefined,
+      url: editTaskUrl.trim() || null,
+    });
   };
 
-  const handleDeleteTask = async () => {
+  const handleDeleteTask = () => {
     const confirmed = window.confirm(
       `Are you sure you want to delete "${task.name}"?\n\nThis will also delete all completion history.`
     );
     if (!confirmed) return;
-
-    setDeleting(true);
-    try {
-      await deleteTask(task.id);
-      invalidateCache('tasks');
-      invalidateCache('item-tasks');
-      onTaskUpdated();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to delete task');
-      setDeleting(false);
-    }
+    deleteTaskMutation.mutate();
   };
 
   const loadHistory = async () => {
@@ -1302,41 +1312,20 @@ function TaskRow({
 
   const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
 
-    try {
-      // Convert date to ISO string at end of day
-      const completedAt = completedDate
-        ? new Date(completedDate + 'T23:59:59').toISOString()
-        : undefined;
+    const completedAt = completedDate
+      ? new Date(completedDate + 'T23:59:59').toISOString()
+      : undefined;
 
-      await createCompletion(task.id, {
-        completed_at: completedAt,
-        notes: notes || undefined,
-        meter_reading: meterReading ? parseFloat(meterReading) : undefined,
-        meter_type: task.interval_usage_unit || undefined,
-      });
+    await createCompletionMutation.mutateAsync({
+      completed_at: completedAt,
+      notes: notes || undefined,
+      meter_reading: meterReading ? parseFloat(meterReading) : undefined,
+      meter_type: task.interval_usage_unit || undefined,
+    });
 
-      // For expiration tasks, update the due_date with the new expiration
-      if (task.interval_type === 'expiration' && newExpirationDate) {
-        await updateTask(task.id, {
-          due_date: newExpirationDate,
-        });
-      }
-
-      setOpenForm(null);
-      setCompletedDate('');
-      setNotes('');
-      setMeterReading('');
-      setNewExpirationDate('');
-      setCompletions(null); // Reset to refetch on next view
-      invalidateCache('tasks'); // Clear dashboard task caches
-      invalidateCache('item-tasks'); // Clear item task caches
-      onComplete();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to log completion');
-    } finally {
-      setSubmitting(false);
+    if (task.interval_type === 'expiration' && newExpirationDate) {
+      await updateTaskMutation.mutateAsync({ due_date: newExpirationDate });
     }
   };
 
@@ -1344,29 +1333,19 @@ function TaskRow({
     e.preventDefault();
     if (!lastDoneDate) return;
 
-    setSubmitting(true);
-    try {
-      // Convert date input (YYYY-MM-DD) to ISO string at end of day
-      const date = new Date(lastDoneDate + 'T23:59:59');
-      await createCompletion(task.id, {
-        completed_at: date.toISOString(),
-        notes: 'Initial completion (set retroactively)',
-        meter_reading: lastDoneMeterReading ? parseFloat(lastDoneMeterReading) : undefined,
-        meter_type: task.interval_usage_unit || undefined,
-      });
-      setOpenForm(null);
-      setLastDoneDate('');
-      setLastDoneMeterReading('');
-      setCompletions(null);
-      invalidateCache('tasks');
-      invalidateCache('item-tasks');
-      onComplete();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to set last done date');
-    } finally {
-      setSubmitting(false);
-    }
+    const date = new Date(lastDoneDate + 'T23:59:59');
+    createCompletionMutation.mutate({
+      completed_at: date.toISOString(),
+      notes: 'Initial completion (set retroactively)',
+      meter_reading: lastDoneMeterReading ? parseFloat(lastDoneMeterReading) : undefined,
+      meter_type: task.interval_usage_unit || undefined,
+    });
   };
+
+  const isSaving = updateTaskMutation.isPending;
+  const isDeleting = deleteTaskMutation.isPending;
+  const isSubmitting = createCompletionMutation.isPending;
+  const isSnoozing = snoozeMutation.isPending || unsnoozeMutation.isPending;
 
   return (
     <div className="task-row">
@@ -1399,23 +1378,23 @@ function TaskRow({
               <button
                 className="btn btn-primary btn-small"
                 onClick={saveEditing}
-                disabled={saving || !editName.trim()}
+                disabled={isSaving || !editName.trim()}
               >
-                {saving ? 'Saving...' : 'Save'}
+                {isSaving ? 'Saving...' : 'Save'}
               </button>
               <button
                 className="btn btn-secondary btn-small"
                 onClick={cancelEditing}
-                disabled={saving}
+                disabled={isSaving}
               >
                 Cancel
               </button>
               <button
                 className="btn btn-small btn-danger btn-delete"
                 onClick={handleDeleteTask}
-                disabled={saving || deleting}
+                disabled={isSaving || isDeleting}
               >
-                {deleting ? 'Deleting...' : 'Delete'}
+                {isDeleting ? 'Deleting...' : 'Delete'}
               </button>
             </div>
           </div>
@@ -1452,7 +1431,6 @@ function TaskRow({
         <div className="task-meta">
           <span className="interval">{formatInterval(task)}</span>
           {task.interval_type === 'expiration' ? (
-            // Expiration tasks: show last completion date if available, but don't show "never done"
             task.last_completion && (
               <span className="last-done">
                 Last: {new Date(task.last_completion.completed_at).toLocaleDateString()}
@@ -1501,29 +1479,15 @@ function TaskRow({
         {task.is_suppressed ? (
           <button
             className="btn btn-small btn-secondary"
-            onClick={async () => {
-              setSnoozing(true);
-              try {
-                await unsnoozeTask(task.id);
-                invalidateCache('tasks');
-                invalidateCache('item-tasks');
-                onTaskUpdated();
-              } catch (err) {
-                alert(err instanceof Error ? err.message : 'Failed to unsnooze task');
-              } finally {
-                setSnoozing(false);
-              }
-            }}
-            disabled={snoozing}
+            onClick={() => unsnoozeMutation.mutate()}
+            disabled={isSnoozing}
           >
-            {snoozing ? '...' : 'Unsnooze'}
+            {isSnoozing ? '...' : 'Unsnooze'}
           </button>
         ) : task.status === 'overdue' ? (
           <SnoozeDropdown
-            taskId={task.id}
-            onSnooze={onTaskUpdated}
-            snoozing={snoozing}
-            setSnoozing={setSnoozing}
+            onSnooze={(days) => snoozeMutation.mutate(days)}
+            isPending={isSnoozing}
           />
         ) : null}
         {!showCompletionForm && !(task.interval_type === 'once' && task.last_completion) && (
@@ -1589,9 +1553,9 @@ function TaskRow({
             <button
               type="submit"
               className="btn btn-small btn-primary"
-              disabled={submitting}
+              disabled={isSubmitting}
             >
-              {submitting ? 'Saving...' : 'Save'}
+              {isSubmitting ? 'Saving...' : 'Save'}
             </button>
           </div>
         </form>
@@ -1629,9 +1593,9 @@ function TaskRow({
             <button
               type="submit"
               className="btn btn-small btn-primary"
-              disabled={submitting || !lastDoneDate}
+              disabled={isSubmitting || !lastDoneDate}
             >
-              {submitting ? 'Saving...' : 'Set'}
+              {isSubmitting ? 'Saving...' : 'Set'}
             </button>
           </div>
         </form>
@@ -1669,15 +1633,11 @@ function TaskRow({
 }
 
 function SnoozeDropdown({
-  taskId,
   onSnooze,
-  snoozing,
-  setSnoozing,
+  isPending,
 }: {
-  taskId: string;
-  onSnooze: () => void;
-  snoozing: boolean;
-  setSnoozing: (v: boolean) => void;
+  onSnooze: (days: number) => void;
+  isPending: boolean;
 }) {
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -1693,19 +1653,9 @@ function SnoozeDropdown({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showMenu]);
 
-  const handleSnooze = async (days: number) => {
-    setSnoozing(true);
-    try {
-      await snoozeTask(taskId, days);
-      invalidateCache('tasks');
-      invalidateCache('item-tasks');
-      onSnooze();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to snooze task');
-    } finally {
-      setSnoozing(false);
-      setShowMenu(false);
-    }
+  const handleSnooze = (days: number) => {
+    onSnooze(days);
+    setShowMenu(false);
   };
 
   return (
@@ -1713,9 +1663,9 @@ function SnoozeDropdown({
       <button
         className="btn btn-small btn-secondary"
         onClick={() => setShowMenu(!showMenu)}
-        disabled={snoozing}
+        disabled={isPending}
       >
-        {snoozing ? '...' : 'Snooze'}
+        {isPending ? '...' : 'Snooze'}
       </button>
       {showMenu && (
         <div className="snooze-dropdown-menu">
@@ -1740,7 +1690,6 @@ function formatInterval(task: TaskWithStatus): string {
     return 'Expiration';
   }
 
-  // Only show calendar months for calendar-based interval types
   const showCalendar = ['calendar', 'calendar_or_usage'].includes(task.interval_type);
   if (showCalendar && task.interval_months) {
     parts.push(
@@ -1752,13 +1701,11 @@ function formatInterval(task: TaskWithStatus): string {
     );
   }
 
-  // Only show days for days-based interval types
   const showDays = ['days', 'days_or_usage'].includes(task.interval_type);
   if (showDays && task.interval_days) {
     parts.push(`Every ${task.interval_days} days`);
   }
 
-  // Only show usage for usage-based interval types
   const showUsage = ['usage', 'calendar_or_usage', 'days_or_usage'].includes(task.interval_type);
   if (showUsage && task.interval_usage_value && task.interval_usage_unit) {
     parts.push(`Every ${task.interval_usage_value} ${task.interval_usage_unit}`);
