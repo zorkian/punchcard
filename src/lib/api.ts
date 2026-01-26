@@ -1,4 +1,4 @@
-import type { Item, Task, Completion, Reading, TaskStatus, Location } from './types';
+import type { Item, Task, Completion, Reading, EffectiveReading, TaskStatus, Location } from './types';
 
 const API_BASE = '/api';
 
@@ -25,9 +25,18 @@ export async function getItems(): Promise<Item[]> {
   return data.items;
 }
 
+export interface ItemWithEffectiveReadings {
+  item: Item;
+  effective_readings: EffectiveReading[] | null;
+}
+
 export async function getItem(id: string): Promise<Item> {
-  const data = await fetchJSON<{ item: Item }>(`/items/${id}`);
+  const data = await fetchJSON<ItemWithEffectiveReadings>(`/items/${id}`);
   return data.item;
+}
+
+export async function getItemWithReadings(id: string): Promise<ItemWithEffectiveReadings> {
+  return fetchJSON<ItemWithEffectiveReadings>(`/items/${id}`);
 }
 
 export async function createItem(item: {
@@ -206,6 +215,21 @@ export async function getItemReadings(itemId: string): Promise<Reading[]> {
     `/items/${itemId}/readings`
   );
   return data.readings;
+}
+
+// Baseline (for SMOH on aircraft child items)
+export async function setBaseline(
+  itemId: string,
+  meterType: string,
+  value?: number
+): Promise<{ baseline: number; effective_readings: EffectiveReading[] }> {
+  return fetchJSON<{ baseline: number; effective_readings: EffectiveReading[] }>(
+    `/items/${itemId}/baseline`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ meter_type: meterType, value }),
+    }
+  );
 }
 
 export async function createReading(

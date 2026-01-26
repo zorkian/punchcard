@@ -876,6 +876,210 @@ export async function createReading(
 // ============ HELPER QUERIES ============
 
 /**
+ * Get the root (top-level) item for a given item.
+ * Returns the item itself if it has no parent.
+ */
+export async function getRootItem(
+  db: D1Database,
+  itemId: string
+): Promise<Item | null> {
+  let currentId: string | null = itemId;
+  let item: Item | null = null;
+
+  while (currentId) {
+    item = await db.prepare('SELECT * FROM items WHERE id = ?')
+      .bind(currentId)
+      .first<Item>();
+    if (!item) return null;
+    if (!item.parent_id) return item;
+    currentId = item.parent_id;
+  }
+
+  return item;
+}
+
+/**
+ * Get a single metadata value for an item.
+ */
+export async function getItemMetadataValue(
+  db: D1Database,
+  itemId: string,
+  key: string
+): Promise<string | null> {
+  const row = await db.prepare(
+    'SELECT value FROM item_metadata WHERE item_id = ? AND key = ?'
+  )
+    .bind(itemId, key)
+    .first<{ value: string | null }>();
+  return row?.value ?? null;
+}
+
+/**
+ * Set a metadata value for an item.
+ */
+export async function setItemMetadata(
+  db: D1Database,
+  itemId: string,
+  key: string,
+  value: string | null
+): Promise<void> {
+  if (value === null) {
+    await db.prepare(
+      'DELETE FROM item_metadata WHERE item_id = ? AND key = ?'
+    )
+      .bind(itemId, key)
+      .run();
+  } else {
+    // Upsert: try insert, on conflict update
+    await db.prepare(`
+      INSERT INTO item_metadata (item_id, key, value)
+      VALUES (?, ?, ?)
+      ON CONFLICT(item_id, key) DO UPDATE SET value = excluded.value
+    `)
+      .bind(itemId, key, value)
+      .run();
+  }
+}
+
+/**
+ * Effective reading result for a child item.
+ */
+export interface EffectiveReading {
+  meter_type: string;
+  parent_value: number;
+  baseline: number | null;
+  smoh: number | null;  // Only set for aircraft children
+  recorded_at: string;
+}
+
+/**
+ * Get effective reading for an item.
+ * - Top-level items: returns raw reading value
+ * - Child items with aircraft parent: returns parent reading minus baseline (SMOH)
+ * - Child items with non-aircraft parent: returns parent reading directly
+ */
+export async function getEffectiveReading(
+  db: D1Database,
+  itemId: string,
+  meterType: string
+): Promise<{ value: number; smoh: number | null } | null> {
+  const item = await db.prepare('SELECT * FROM items WHERE id = ?')
+    .bind(itemId)
+    .first<Item>();
+
+  if (!item) return null;
+
+  if (!item.parent_id) {
+    // Top-level item: just return the reading
+    const reading = await getLatestReadingValue(db, itemId, meterType);
+    return reading !== null ? { value: reading, smoh: null } : null;
+  }
+
+  // Child item: get root item to check category
+  const rootItem = await getRootItem(db, itemId);
+  if (!rootItem) return null;
+
+  // Get parent's reading (use immediate parent, not root, for the reading)
+  const parentReading = await getLatestReadingValue(db, item.parent_id, meterType);
+  if (parentReading === null) return null;
+
+  if (rootItem.category === 'aircraft') {
+    // Aircraft child: apply baseline for SMOH
+    const baselineStr = await getItemMetadataValue(db, itemId, `baseline_${meterType}`);
+    const baseline = baselineStr ? parseFloat(baselineStr) : 0;
+    return {
+      value: parentReading,
+      smoh: parentReading - baseline,
+    };
+  } else {
+    // Non-aircraft child: just inherit parent reading
+    return {
+      value: parentReading,
+      smoh: null,
+    };
+  }
+}
+
+/**
+ * Get all effective readings for an item (all meter types from parent).
+ * Only applicable for child items.
+ */
+export async function getEffectiveReadings(
+  db: D1Database,
+  itemId: string,
+  userEmail: string
+): Promise<EffectiveReading[] | null> {
+  const item = await db.prepare('SELECT * FROM items WHERE id = ?')
+    .bind(itemId)
+    .first<Item>();
+
+  if (!item || !item.parent_id) return null;
+  if (!await canAccessItem(db, itemId, userEmail)) return null;
+
+  const rootItem = await getRootItem(db, itemId);
+  if (!rootItem) return null;
+
+  // Get all readings from parent
+  const parentReadings = await listReadings(db, item.parent_id, userEmail);
+  if (!parentReadings) return null;
+
+  const isAircraft = rootItem.category === 'aircraft';
+  const results: EffectiveReading[] = [];
+
+  for (const reading of parentReadings) {
+    let baseline: number | null = null;
+    let smoh: number | null = null;
+
+    if (isAircraft) {
+      const baselineStr = await getItemMetadataValue(db, itemId, `baseline_${reading.meter_type}`);
+      baseline = baselineStr ? parseFloat(baselineStr) : 0;
+      smoh = reading.value - baseline;
+    }
+
+    results.push({
+      meter_type: reading.meter_type,
+      parent_value: reading.value,
+      baseline,
+      smoh,
+      recorded_at: reading.recorded_at,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Set baseline for a child item (for SMOH calculation).
+ * If value is not provided, uses the current parent reading.
+ */
+export async function setItemBaseline(
+  db: D1Database,
+  itemId: string,
+  meterType: string,
+  userEmail: string,
+  value?: number
+): Promise<{ baseline: number } | null> {
+  const item = await db.prepare('SELECT * FROM items WHERE id = ?')
+    .bind(itemId)
+    .first<Item>();
+
+  if (!item || !item.parent_id) return null;
+  if (!await canAccessItem(db, itemId, userEmail)) return null;
+
+  let baseline: number;
+  if (value !== undefined) {
+    baseline = value;
+  } else {
+    // Use current parent reading as baseline
+    const parentReading = await getLatestReadingValue(db, item.parent_id, meterType);
+    baseline = parentReading ?? 0;
+  }
+
+  await setItemMetadata(db, itemId, `baseline_${meterType}`, baseline.toString());
+  return { baseline };
+}
+
+/**
  * Get the last completion for a task.
  */
 export async function getLastCompletion(

@@ -34,14 +34,20 @@ tasks.get('/tasks', async (c) => {
     taskList.map(async (task) => {
       const lastCompletion = await db.getLastCompletion(c.env.DB, task.id);
 
-      // Get latest reading for the task's item if task has usage interval
+      // Get effective reading for the task's item if task has usage interval
+      // For child items, this uses parent's reading value (NOT SMOH)
+      // We always compare against real elapsed hours, not SMOH, because:
+      // - SMOH resets on overhaul but maintenance intervals don't
+      // - Completions record parent hours, so we compare parent hours
       let latestReading: number | null = null;
       if (task.interval_usage_unit) {
-        latestReading = await db.getLatestReadingValue(
+        const effectiveReading = await db.getEffectiveReading(
           c.env.DB,
           task.item_id,
           task.interval_usage_unit
         );
+        // Always use parent value for interval comparison
+        latestReading = effectiveReading?.value ?? null;
       }
 
       // Get item name and personal status for context
@@ -97,14 +103,16 @@ tasks.get('/items/:itemId/tasks', async (c) => {
     taskList.map(async (task) => {
       const lastCompletion = await db.getLastCompletion(c.env.DB, task.id);
 
-      // Get latest reading for the task's item if task has usage interval
+      // Get effective reading for the task's item if task has usage interval
+      // Always use parent hours (not SMOH) for interval comparison
       let latestReading: number | null = null;
       if (task.interval_usage_unit) {
-        latestReading = await db.getLatestReadingValue(
+        const effectiveReading = await db.getEffectiveReading(
           c.env.DB,
           task.item_id,
           task.interval_usage_unit
         );
+        latestReading = effectiveReading?.value ?? null;
       }
 
       const status = calculateTaskStatus(task, lastCompletion, latestReading);
@@ -193,14 +201,16 @@ tasks.get('/tasks/:id', async (c) => {
   // Get last completion
   const lastCompletion = await db.getLastCompletion(c.env.DB, id);
 
-  // Get latest reading if applicable
+  // Get effective reading if applicable (handles inheritance for child items)
+  // Always use parent hours for interval comparison, not SMOH
   let latestReading: number | null = null;
   if (task.interval_usage_unit) {
-    latestReading = await db.getLatestReadingValue(
+    const effectiveReading = await db.getEffectiveReading(
       c.env.DB,
       task.item_id,
       task.interval_usage_unit
     );
+    latestReading = effectiveReading?.value ?? null;
   }
 
   const status = calculateTaskStatus(task, lastCompletion, latestReading);

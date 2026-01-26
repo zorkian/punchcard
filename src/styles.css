@@ -544,6 +544,12 @@ h2 {
   margin-bottom: 0;
 }
 
+.section-header-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 /* Links */
 .back-link {
   display: inline-flex;
@@ -642,6 +648,36 @@ a:hover {
   font-size: 0.75rem;
   color: var(--color-text-dim);
   margin-top: 0.125rem;
+}
+
+.reading-actions {
+  display: flex;
+  gap: 0.375rem;
+  margin-top: 0.625rem;
+  justify-content: center;
+}
+
+.btn-link {
+  background: transparent;
+  color: var(--color-text-muted);
+  border: none;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.btn-link:hover {
+  color: var(--color-accent);
+}
+
+.reading-card-muted {
+  background: var(--color-surface-raised);
+  border-color: var(--color-border-subtle);
+}
+
+.reading-card-muted .reading-value {
+  color: var(--color-text-muted);
 }
 
 .reading-form {

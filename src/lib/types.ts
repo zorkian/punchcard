@@ -54,6 +54,15 @@ export interface Reading {
   created_at: string;
 }
 
+// Effective reading for child items (inherits from parent)
+export interface EffectiveReading {
+  meter_type: string;
+  parent_value: number;
+  baseline: number | null;  // Only set for aircraft children
+  smoh: number | null;      // Only set for aircraft children (parent_value - baseline)
+  recorded_at: string;
+}
+
 export interface Task {
   id: string;
   item_id: string;

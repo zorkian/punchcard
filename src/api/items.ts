@@ -76,6 +76,7 @@ items.post('/items', async (c) => {
 });
 
 // GET /api/items/:id - Get single item
+// For child items, includes effective_readings with parent values and SMOH (for aircraft)
 items.get('/items/:id', async (c) => {
   const id = c.req.param('id');
   const userEmail = c.get('userEmail');
@@ -86,7 +87,13 @@ items.get('/items/:id', async (c) => {
     return c.json({ error: 'Item not found' }, 404);
   }
 
-  return c.json({ item });
+  // For child items, include effective readings
+  let effective_readings = null;
+  if (item.parent_id) {
+    effective_readings = await db.getEffectiveReadings(c.env.DB, id, userEmail);
+  }
+
+  return c.json({ item, effective_readings });
 });
 
 // PATCH /api/items/:id - Update item
@@ -338,6 +345,33 @@ items.get('/items/:id/thumbnail', async (c) => {
     status: response.status,
     headers,
   });
+});
+
+// POST /api/items/:id/baseline - Set baseline for SMOH calculation
+// Only applicable for child items with aircraft parent
+items.post('/items/:id/baseline', async (c) => {
+  const id = c.req.param('id');
+  const userEmail = c.get('userEmail');
+
+  const body = await c.req.json<{
+    meter_type: string;
+    value?: number;  // If not provided, uses current parent reading
+  }>();
+
+  if (!body.meter_type) {
+    return c.json({ error: 'meter_type is required' }, 400);
+  }
+
+  const result = await db.setItemBaseline(c.env.DB, id, body.meter_type, userEmail, body.value);
+
+  if (!result) {
+    return c.json({ error: 'Item not found or not a child item' }, 404);
+  }
+
+  // Return updated effective readings
+  const effective_readings = await db.getEffectiveReadings(c.env.DB, id, userEmail);
+
+  return c.json({ baseline: result.baseline, effective_readings });
 });
 
 export default items;

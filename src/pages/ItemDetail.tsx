@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAsync } from '../lib/hooks';
 import {
-  getItem,
+  getItemWithReadings,
   getItemTasks,
   getItemChildren,
   getItemReadings,
@@ -20,9 +20,11 @@ import {
   uploadItemThumbnail,
   deleteItemThumbnail,
   getItemThumbnailUrl,
+  setBaseline,
   type TaskWithStatus,
+  type ItemWithEffectiveReadings,
 } from '../lib/api';
-import type { Completion, Reading, Item, ItemCategory, IntervalType } from '../lib/types';
+import type { Completion, Reading, EffectiveReading, Item, ItemCategory, IntervalType } from '../lib/types';
 import { StatusBadge } from '../components/StatusBadge';
 
 // Single source of truth for which form is open
@@ -40,7 +42,12 @@ type OpenForm =
 export function ItemDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { data: item, status, error, refetch: refetchItem } = useAsync(() => getItem(id!), [id]);
+  const { data: itemData, status, error, refetch: refetchItem } = useAsync(
+    () => getItemWithReadings(id!),
+    [id]
+  );
+  const item = itemData?.item ?? null;
+  const effectiveReadings = itemData?.effective_readings ?? null;
   const {
     data: tasks,
     refetch: refetchTasks,
@@ -53,10 +60,11 @@ export function ItemDetail() {
     data: readings,
     refetch: refetchReadings,
   } = useAsync(() => getItemReadings(id!), [id]);
-  const { data: parent } = useAsync(
-    () => (item?.parent_id ? getItem(item.parent_id) : Promise.resolve(null)),
+  const { data: parentData } = useAsync(
+    () => (item?.parent_id ? getItemWithReadings(item.parent_id) : Promise.resolve(null)),
     [item?.parent_id]
   );
+  const parent = parentData?.item ?? null;
   const { data: locations, refetch: refetchLocations } = useAsync(getLocations, []);
 
   // Single state for which form is open
@@ -428,8 +436,12 @@ export function ItemDetail() {
 
       <ReadingsSection
         itemId={id!}
+        item={item}
+        parent={parent}
         readings={readings}
+        effectiveReadings={effectiveReadings}
         onReadingAdded={handleReadingAdded}
+        onBaselineSet={() => { refetchItem(); refetchTasks(); }}
         openForm={openForm}
         setOpenForm={setOpenForm}
       />
@@ -446,8 +458,9 @@ export function ItemDetail() {
         itemId={id!}
         tasks={tasks}
         readings={readings}
+        effectiveReadings={effectiveReadings}
         onTaskAdded={refetchTasks}
-        onComplete={() => { refetchTasks(); refetchReadings(); }}
+        onComplete={() => { refetchTasks(); refetchReadings(); refetchItem(); }}
         openForm={openForm}
         setOpenForm={setOpenForm}
       />
@@ -457,14 +470,22 @@ export function ItemDetail() {
 
 function ReadingsSection({
   itemId,
+  item,
+  parent,
   readings,
+  effectiveReadings,
   onReadingAdded,
+  onBaselineSet,
   openForm,
   setOpenForm,
 }: {
   itemId: string;
+  item: Item | null;
+  parent: Item | null;
   readings: Reading[] | null;
+  effectiveReadings: EffectiveReading[] | null;
   onReadingAdded: () => void;
+  onBaselineSet: () => void;
   openForm: OpenForm;
   setOpenForm: (form: OpenForm) => void;
 }) {
@@ -474,6 +495,11 @@ function ReadingsSection({
 
   const isNewForm = openForm?.type === 'reading-new';
   const editingType = openForm?.type === 'reading-edit' ? openForm.meterType : null;
+
+  // Determine if this is a child item
+  const isChildItem = !!item?.parent_id;
+  // Check if any effective reading has SMOH (indicates aircraft hierarchy)
+  const hasSmoh = effectiveReadings?.some((r) => r.smoh !== null) ?? false;
 
   // Reset local state when form closes
   useEffect(() => {
@@ -504,6 +530,46 @@ function ReadingsSection({
     }
   };
 
+  const handleRecordOverhaul = async (meterType: string) => {
+    if (!window.confirm(`Record overhaul for ${meterType}? This will reset the SMOH to 0.`)) {
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await setBaseline(itemId, meterType);
+      onBaselineSet();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to record overhaul');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAdjustBaseline = async (meterType: string, currentBaseline: number | null) => {
+    const newValue = window.prompt(
+      `Adjust baseline for ${meterType}:`,
+      (currentBaseline ?? 0).toString()
+    );
+    if (newValue === null) return;
+
+    const parsed = parseFloat(newValue);
+    if (isNaN(parsed)) {
+      alert('Please enter a valid number');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await setBaseline(itemId, meterType, parsed);
+      onBaselineSet();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to adjust baseline');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const startEditing = (type: string, currentValue: number) => {
     setValue(currentValue.toString());
     setOpenForm({ type: 'reading-edit', meterType: type });
@@ -515,6 +581,80 @@ function ReadingsSection({
     setNewMeterType('');
   };
 
+  // Child item with effective readings (inherited from parent)
+  if (isChildItem && effectiveReadings) {
+    // For the header actions, use the first meter type (usually just one anyway)
+    const primaryMeterType = effectiveReadings[0]?.meter_type;
+    const primaryBaseline = effectiveReadings[0]?.baseline;
+
+    return (
+      <section className="section readings-section">
+        <div className="section-header">
+          <h2>{hasSmoh ? 'Time Since Overhaul' : 'Current Readings'}</h2>
+          {hasSmoh && primaryMeterType && (
+            <div className="section-header-actions">
+              <button
+                className="btn btn-small btn-secondary"
+                onClick={() => handleRecordOverhaul(primaryMeterType)}
+                disabled={submitting}
+              >
+                Record Overhaul
+              </button>
+              <button
+                className="btn btn-small btn-link"
+                onClick={() => handleAdjustBaseline(primaryMeterType, primaryBaseline)}
+                disabled={submitting}
+                title={`Current baseline: ${primaryBaseline ?? 0}`}
+              >
+                Adjust
+              </button>
+            </div>
+          )}
+        </div>
+
+        {effectiveReadings.length > 0 ? (
+          <div className="readings-grid">
+            {effectiveReadings.map((r) => (
+              <div key={r.meter_type} className="reading-card">
+                <div className="reading-value">
+                  {hasSmoh
+                    ? (r.smoh ?? 0).toLocaleString()
+                    : r.parent_value.toLocaleString()}
+                </div>
+                <div className="reading-type">
+                  {r.meter_type}
+                  {hasSmoh && ' SMOH'}
+                </div>
+                <div className="reading-date">
+                  as of {new Date(r.recorded_at).toLocaleDateString()}
+                </div>
+              </div>
+            ))}
+            {/* Show parent's total hours for context */}
+            {hasSmoh && effectiveReadings.map((r) => (
+              <div key={`parent-${r.meter_type}`} className="reading-card reading-card-muted">
+                <div className="reading-value">
+                  {r.parent_value.toLocaleString()}
+                </div>
+                <div className="reading-type">
+                  {parent?.name || 'parent'} {r.meter_type}
+                </div>
+                <div className="reading-date">
+                  as of {new Date(r.recorded_at).toLocaleDateString()}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="empty-text">
+            No readings on parent item. Add readings to {parent?.name || 'the parent item'} first.
+          </p>
+        )}
+      </section>
+    );
+  }
+
+  // Top-level item: show direct readings with edit capability
   return (
     <section className="section readings-section">
       <div className="section-header">
@@ -757,6 +897,7 @@ function TasksSection({
   itemId,
   tasks,
   readings,
+  effectiveReadings,
   onTaskAdded,
   onComplete,
   openForm,
@@ -765,6 +906,7 @@ function TasksSection({
   itemId: string;
   tasks: TaskWithStatus[] | null;
   readings: Reading[] | null;
+  effectiveReadings: EffectiveReading[] | null;
   onTaskAdded: () => void;
   onComplete: () => void;
   openForm: OpenForm;
@@ -971,6 +1113,7 @@ function TasksSection({
               key={task.id}
               task={task}
               readings={readings}
+              effectiveReadings={effectiveReadings}
               onComplete={onComplete}
               onTaskUpdated={onTaskAdded}
               openForm={openForm}
@@ -988,6 +1131,7 @@ function TasksSection({
 function TaskRow({
   task,
   readings,
+  effectiveReadings,
   onComplete,
   onTaskUpdated,
   openForm,
@@ -995,15 +1139,31 @@ function TaskRow({
 }: {
   task: TaskWithStatus;
   readings: Reading[] | null;
+  effectiveReadings: EffectiveReading[] | null;
   onComplete: () => void;
   onTaskUpdated: () => void;
   openForm: OpenForm;
   setOpenForm: (form: OpenForm) => void;
 }) {
   // Get current reading for this task's usage unit
-  const currentReading = task.interval_usage_unit
-    ? readings?.find((r) => r.meter_type === task.interval_usage_unit)?.value
-    : undefined;
+  // Always use parent hours for completions (not SMOH), because:
+  // - SMOH resets on overhaul but we need to track real elapsed time
+  // - Task status compares against parent hours
+  let currentReading: number | undefined;
+  if (task.interval_usage_unit) {
+    const effectiveReading = effectiveReadings?.find(
+      (r) => r.meter_type === task.interval_usage_unit
+    );
+    if (effectiveReading) {
+      // Always use parent value for completion recording
+      currentReading = effectiveReading.parent_value;
+    } else {
+      // Fall back to direct readings (for top-level items)
+      currentReading = readings?.find(
+        (r) => r.meter_type === task.interval_usage_unit
+      )?.value;
+    }
+  }
 
   const [showHistory, setShowHistory] = useState(false);
   const [completions, setCompletions] = useState<Completion[] | null>(null);
@@ -1426,7 +1586,9 @@ function formatInterval(task: TaskWithStatus): string {
     return 'One-time';
   }
 
-  if (task.interval_months) {
+  // Only show calendar months for calendar-based interval types
+  const showCalendar = ['calendar', 'calendar_or_usage'].includes(task.interval_type);
+  if (showCalendar && task.interval_months) {
     parts.push(
       task.interval_months === 12
         ? 'Annual'
@@ -1436,11 +1598,15 @@ function formatInterval(task: TaskWithStatus): string {
     );
   }
 
-  if (task.interval_days) {
+  // Only show days for days-based interval types
+  const showDays = ['days', 'days_or_usage'].includes(task.interval_type);
+  if (showDays && task.interval_days) {
     parts.push(`Every ${task.interval_days} days`);
   }
 
-  if (task.interval_usage_value && task.interval_usage_unit) {
+  // Only show usage for usage-based interval types
+  const showUsage = ['usage', 'calendar_or_usage', 'days_or_usage'].includes(task.interval_type);
+  if (showUsage && task.interval_usage_value && task.interval_usage_unit) {
     parts.push(`Every ${task.interval_usage_value} ${task.interval_usage_unit}`);
   }
 
