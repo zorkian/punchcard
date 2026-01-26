@@ -7,7 +7,9 @@ export function useReadingMutations(itemId: string) {
   const invalidateReadingQueries = () => {
     queryClient.invalidateQueries({ queryKey: ['item-readings', itemId] });
     queryClient.invalidateQueries({ queryKey: ['item-tasks', itemId] });
-    queryClient.invalidateQueries({ queryKey: ['item', itemId] });
+    // Invalidate all item queries, not just this item, because child items
+    // derive their effective_readings from parent readings
+    queryClient.invalidateQueries({ queryKey: ['item'] });
   };
 
   const create = useMutation({

@@ -87,7 +87,9 @@ export function useCreateTask(itemId: string) {
   return useMutation({
     mutationFn: (data: Parameters<typeof createTask>[1]) => createTask(itemId, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['item-tasks', itemId] });
+      // Invalidate all item-tasks queries, not just this item, because
+      // parent items fetch child tasks with tree:true
+      queryClient.invalidateQueries({ queryKey: ['item-tasks'] });
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
     },
     onError: (err) => {
